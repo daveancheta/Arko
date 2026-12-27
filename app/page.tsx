@@ -9,11 +9,18 @@ const houses = [
   ["view1", "Villa Sol", "Create a white Mediterranean villa with arched openings, flowering vines and a pool along the terrace."],
 ];
 
+const rooms = [
+  ["Living room", "29%", "76%", "The glass wall runs the length of the sofa. Slide it open and the terrace becomes part of the living room."],
+  ["Kitchen", "42%", "26%", "The sink sits at the end of the island, facing the tree across the courtyard."],
+  ["Courtyard", "81%", "60%", "From beneath the olive tree, you can see both rooms through the glass."],
+];
+
 function Arrow({ angle = 0 }) {
   return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" style={{transform: `rotate(${angle}deg)`}}><path d="M3 12h17m-7-7 7 7-7 7"/></svg>;
 }
 
 export default function Home() {
+  const [view, setView] = useState(0);
   const [index, select] = useState(0);
   const [brief, edit] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
@@ -24,16 +31,16 @@ export default function Home() {
     <main id="overview">
       <header>
         <a className="brand" href="#overview"><Image src="/arko.svg" alt="" width={38} height={38}/>Arko</a>
-        <nav><a href="#overview">Overview</a><a href="#workflow">How it works</a><a href="#faq">FAQ</a></nav>
-        <button className="primary" onClick={start}>Get started <Arrow angle={-45}/></button>
+        <nav><a href="#overview">Exterior studies</a><a href="#tour">Floor plan tour</a></nav>
+        <button className="primary" onClick={start}>Start a brief <Arrow angle={-45}/></button>
       </header>
       <section className="hero">
         <div className="intro">
           <h1>From idea to<br/>3D space.</h1>
           <p>Arko turns simple prompts and 2D floor plans into interactive 3D spaces with AI.</p>
           <div className="actions">
-            <button className="primary" onClick={start}>Start a brief <Arrow/></button>
-            <a href="#workflow">How it works <Arrow angle={90}/></a>
+            <a className="primary" href="#tour">Explore the plan <Arrow angle={90}/></a>
+            <button onClick={()=>{edit(prompt);start()}}>View brief <Arrow angle={-45}/></button>
           </div>
         </div>
         <figure>
@@ -45,25 +52,36 @@ export default function Home() {
           </figcaption>
         </figure>
       </section>
-      <section className="details" id="workflow">
-        <h2>How it works</h2>
-        <div>
-          <h3>Describe the space</h3>
-          <p>Write a few lines about the rooms, materials and light you have in mind. If you already have a 2D floor plan, Arko can use its layout as a starting point.</p>
-          <blockquote>“{prompt}”</blockquote>
-          <button onClick={()=>{edit(prompt);start()}}>Use this example <Arrow angle={-45}/></button>
-          <h3>Explore in 3D</h3>
-          <p>Arko uses AI to build an interactive model. Walk through the rooms, check sightlines and see how the spaces connect.</p>
+      <section id="tour" aria-labelledby="tour-title">
+        <div className="heading">
+          <h2 id="tour-title">Inside Courtyard House</h2>
+          <p>“I want to see the olive tree from the sofa and the kitchen sink.”</p>
+        </div>
+        <div className="study">
+          <div className="drawing">
+            <div className="plan">
+              <Image src="/plan.svg" alt="L-shaped ground floor wrapping around an olive tree" width={400} height={300}/>
+              {rooms.map(([room,x,y],i)=>(
+                <button key={room} className="pin" style={{left:x,top:y}} aria-label={room} aria-pressed={view===i} onClick={()=>setView(i)}>{i+1}</button>
+              ))}
+            </div>
+            <p>Select a point on the ground floor to see the view.</p>
+          </div>
+          <div className="photo">
+            <Image key={view} src={`/room${view}.webp`} alt={rooms[view][3]} width={1536} height={1024} unoptimized/>
+            <div className="switcher">
+              <span aria-live="polite">{view+1} &nbsp; / &nbsp; {rooms[view][0]}</span>
+              <button aria-label="Previous room" onClick={()=>setView((view+2)%3)}><Arrow angle={180}/></button>
+              <button aria-label="Next room" onClick={()=>setView((view+1)%3)}><Arrow/></button>
+            </div>
+          </div>
+        </div>
+        <div className="note">
+          <p>{rooms[view][3]}</p>
+          <button onClick={()=>{edit(houses[0][2]+" Keep the olive tree in view from the sofa and the kitchen sink.");start()}}>Adapt this brief <Arrow angle={-45}/></button>
         </div>
       </section>
-      <section className="details" id="faq">
-        <h2>FAQ</h2>
-        <div>
-          <details><summary>Do I need a floor plan?</summary><p>No. Start with a description of what you want to build and how you’ll use the space.</p></details>
-          <details><summary>Can I generate a model here?</summary><p>This preview shows three concept illustrations. You can write and download a brief here. Floor plan uploads and 3D generation require the Arko design platform.</p></details>
-          <details><summary>Where is my brief stored?</summary><p>Your text stays in this tab until you reload or leave the page. Download a copy to keep it on your device.</p></details>
-        </div>
-      </section>
+      <footer><a className="brand" href="#overview"><Image src="/arko.svg" alt="" width={34} height={34}/>Arko</a><a href="#overview">Back to top <Arrow angle={-90}/></a></footer>
       <dialog ref={modal} aria-labelledby="title">
         <button className="close" aria-label="Close" onClick={()=>modal.current?.close()}>×</button>
         <h2 id="title">Design brief</h2>
@@ -81,3 +99,4 @@ export default function Home() {
     </main>
   );
 }
+

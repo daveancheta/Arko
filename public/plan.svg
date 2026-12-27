@@ -1,0 +1,19 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none" stroke="#78796f" stroke-width="1.2">
+<defs>
+<pattern id="tile" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M0 24V0h24" stroke="#d6d6cc"/></pattern>
+<g id="tree"><circle r="39" stroke-dasharray="2 3"/><path d="M0 0l-29-22 14 5-3-18L-4-12 6-37 5-7 28-26 16-6 37-1 10 4 28 20 6 12 0 36-5 10-23 28-13 5-38 9Z"/><circle r="4" fill="#78796f"/></g>
+</defs>
+<path fill="#fff" d="M36 30h326v94H187v146H36Z"/>
+<path fill="url(#tile)" d="M187 124h175v146H187Z"/>
+<path d="M36 30h326v94H187v146H36Z" stroke="#383a35" stroke-width="5"/>
+<path d="M187 135v124m12-135h150" stroke="white" stroke-width="5"/>
+<path d="M185 135v124m4-124v124m10-137h150m-150 4h150M167 136v21h-4v-21zm0 26v21h-4v-21z"/>
+<path d="M39 35h20v76H39m20-56H39m20 34H39M62 33v18h278V33M183 51V33m-52 0v18m88 0V33m41 0v18m40 0V33"/>
+<rect x="183" y="71" width="101" height="28"/><rect x="193" y="75" width="21" height="14" rx="2"/>
+<circle cx="225" cy="107" r="6"/><circle cx="245" cy="107" r="6"/><circle cx="265" cy="107" r="6"/>
+<path d="M50 145h32v72h33v31H50Z M57 145v96h58m-58-65h25m-25 25h25m0 16v24"/>
+<rect x="98" y="156" width="29" height="45" rx="2"/>
+<path d="M362 125v144H187" stroke-dasharray="4 4"/>
+<g stroke="#999e86"><use href="#tree" x="284" y="202"/><use href="#tree" transform="translate(284 202) rotate(45) scale(.8)"/></g>
+<path d="M36 13h326M36 7v12M362 7v12M18 30v240m-6 0h12M12 30h12M32 17l8-8m318 8 8-8M14 34l8-8m-8 248 8-8"/>
+</svg>
