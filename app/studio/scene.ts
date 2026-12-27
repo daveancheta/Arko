@@ -1,0 +1,573 @@
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
+import { buildHouse, release, type House, type Design } from "./build";
+import { Finishes } from "./materials";
+import { landscape, clearSightLines, type Landscape } from "./garden";
+import type { Position } from "./footprint";
+
+export type View = "Exterior" | "Interior" | "Walk";
+export type Options = { view: View; setting: Landscape; evening: boolean };
+export type FileKind = "OBJ" | "GLB" | "PNG";
+export type Marker = Position & { heading: number };
+export type Move = "forward" | "left" | "right" | "back";
+export type SceneApi = ReturnType<typeof createScene>;
+
+function dome() {
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      horizon: { value: new T.Color() },
+      zenith: { value: new T.Color() },
+      sun: { value: new T.Vector3() },
+    },
+    vertexShader: `
+      varying vec3 v;
+      void main(){v=position; gl_Position=projectionMatrix * modelViewMatrix * vec4(position,1.0);}
+    `,
+    fragmentShader: `
+      varying vec3 v;
+      uniform vec3 horizon;
+      uniform vec3 zenith;
+      uniform vec3 sun;
+      float hash(vec2 p){
+        vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }
+      float noise(vec2 p){
+        vec2 f=fract(p),i=floor(p);
+        f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+      }
+      void main(){
+        vec3 n=normalize(v);
+        float amount=pow(min(1.,max(n.y,0.)*2.),0.55);
+        float light=max(0.,dot(n,sun));
+        gl_FragColor=vec4(mix(horizon,zenith,amount)+vec3(1.,.78,.46)*(.29*pow(light,9.)+pow(light,340.)),1.);
+        if(n.y>.008){
+           vec2 st=n.xz/max(.01,n.y)*1.12;
+           float density=noise(st)*.52+noise(st*2.16)*.24+noise(st*4.8)*.17+noise(st*10.7)*.07;
+           float clouds=smoothstep(.51,.72,density)*smoothstep(.01,.17,n.y);
+           gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,clouds*.82);
+        }
+        #include <colorspace_fragment>
+      }
+    `,
+    side: T.BackSide,
+    depthWrite: false,
+  });
+  const sky = new T.Mesh(new T.SphereGeometry(850, 24, 16), material);
+  sky.renderOrder = -1;
+  return sky;
+}
+
+export function createScene(
+  host: HTMLDivElement,
+  onMarker: (m: Marker | null) => void,
+) {
+  const scene = new T.Scene(),
+    palette = new Finishes(),
+    sky = dome();
+  const camera = new T.PerspectiveCamera(40, 1, 0.025, 1200);
+  let renderer: T.WebGLRenderer | SVGRenderer;
+  try {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("webgl2", {
+      antialias: true,
+      alpha: false,
+    });
+    if (!context) throw new Error("WebGL 2 unavailable");
+    renderer = new T.WebGLRenderer({
+      canvas,
+      context,
+      antialias: true,
+      alpha: false,
+    });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    scene.add(sky);
+  } catch {
+    renderer = new SVGRenderer();
+  }
+  const webgl = renderer instanceof T.WebGLRenderer;
+  const el = renderer.domElement;
+  el.setAttribute("aria-label", "3D model. Drag to rotate the view.");
+  el.setAttribute("tabindex", "0");
+  host.append(el);
+  const controls = new OrbitControls(camera, el);
+  controls.maxPolarAngle = Math.PI * 0.493;
+  controls.enablePan = true;
+  controls.minDistance = 0.6;
+  controls.maxDistance = 185;
+  controls.zoomSpeed = 1.05;
+  const sun = new T.DirectionalLight(0xfff3db, 2.15);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.normalBias = 0.015;
+  sun.shadow.bias = -0.00022;
+  sun.shadow.radius = 2;
+  const fill = new T.HemisphereLight();
+  const roomLight = new T.PointLight(0xffe3b2, 0, 8, 2);
+  const sconces = [
+    new T.PointLight(0xffbf72, 0, 2.65),
+    new T.PointLight(0xffbf72, 0, 2.65),
+  ];
+  const interiorLight = new T.PointLight(0xffd895, 0, 7);
+  scene.add(sun, sun.target, fill, roomLight, ...sconces, interiorLight);
+  let model: House | undefined, design: Design | undefined;
+  let view: View = "Exterior",
+    setting: Landscape = "Neighborhood",
+    evening = false;
+  let garden: T.Group | undefined,
+    landKey = "";
+  let heading = 0,
+    pitch = -0.13;
+  let frame = 0,
+    disposed = false,
+    top = false;
+  let look: { id: number; x: number; y: number } | null = null;
+  const held = new Set<Move>();
+  let lastTick = 0;
+  function draw() {
+    if (disposed) return;
+    if (garden && model)
+      clearSightLines(garden, model.site, camera.position, view === "Walk");
+    sky.position.copy(camera.position);
+    if (scene.fog instanceof T.Fog && model) {
+      const span = Math.max(
+        model.site.right - model.site.left,
+        model.site.front - model.site.back,
+      );
+      // Fog starts behind the model, regardless of aspect ratio and dolly distance.
+      scene.fog.near =
+        (view === "Walk" ? 4 : camera.position.distanceTo(controls.target)) +
+        0.28 * span;
+      scene.fog.far = scene.fog.near + 45;
+    }
+    roomLight.position.copy(camera.position);
+    roomLight.position.y += 0.46;
+    renderer.render(scene, camera);
+  }
+  function tick(time: number) {
+    frame = 0;
+    if (view === "Walk" && held.size) {
+      const stride = Math.min(0.1, (time - lastTick) / 1000) * 2.35;
+      for (const dir of held) step(dir, stride);
+      lastTick = time;
+      schedule();
+    }
+    draw();
+  }
+  function schedule() {
+    if (!frame && !disposed) frame = requestAnimationFrame(tick);
+  }
+  function shadow() {
+    if (renderer instanceof T.WebGLRenderer)
+      renderer.shadowMap.needsUpdate = true;
+    schedule();
+  }
+  controls.addEventListener("change", schedule);
+  function placeMarker() {
+    if (!model) return;
+    camera.rotation.set(pitch, heading, 0, "YXZ");
+    onMarker({
+      x: (camera.position.x + model.width / 2) / model.unit,
+      y: (camera.position.z + model.depth / 2) / model.unit,
+      heading,
+    });
+    schedule();
+  }
+  function walkTo(near?: Position) {
+    if (!model || !design || view !== "Walk") return;
+    const start = model.start(near);
+    camera.position.set(
+      (start.x + 0.5) * model.unit - model.width / 2,
+      Math.min(1.55, design.height * 0.67),
+      (start.y + 0.5) * model.unit - model.depth / 2,
+    );
+    placeMarker();
+  }
+  function step(move: Move, amount: number) {
+    if (view !== "Walk" || !model) return;
+    const { collision: cut, unit, width, depth } = model;
+    const angle =
+      heading +
+      { forward: 0, left: Math.PI / 2, right: -Math.PI / 2, back: Math.PI }[
+        move
+      ];
+    const check = (x: number, z: number) => {
+      const px = Math.floor((x + width / 2) / unit),
+        py = Math.floor((z + depth / 2) / unit);
+      return (
+        px >= 0 &&
+        py >= 0 &&
+        px < cut.w &&
+        py < cut.h &&
+        !cut.pixels[py * cut.w + px]
+      );
+    };
+    const fits = (x: number, z: number) =>
+      check(x, z) &&
+      check(x + 0.065, z) &&
+      check(x - 0.065, z) &&
+      check(x, z + 0.065) &&
+      check(x, z - 0.065);
+    const n = Math.ceil(amount / Math.min(unit, 0.05));
+    const pos = camera.position;
+    for (let j = 0; j < n; j++) {
+      const x = pos.x - (Math.sin(angle) * amount) / n,
+        z = pos.z - (Math.cos(angle) * amount) / n;
+      if (fits(x, pos.z)) pos.x = x;
+      if (fits(pos.x, z)) pos.z = z;
+    }
+    placeMarker();
+  }
+  function move(key: Move, down: boolean) {
+    if (view !== "Walk") return;
+    if (down) {
+      if (!held.size) lastTick = performance.now();
+      if (!held.has(key)) step(key, 0.085);
+      held.add(key);
+      schedule();
+    } else held.delete(key);
+  }
+  const directions: Record<string, Move> = {
+    ArrowUp: "forward",
+    ArrowDown: "back",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+    w: "forward",
+    s: "back",
+    a: "left",
+    d: "right",
+  };
+  function key(e: KeyboardEvent) {
+    if (e.type === "keyup" && directions[e.key]) {
+      held.delete(directions[e.key]);
+      return;
+    }
+    if (
+      view !== "Walk" ||
+      !directions[e.key] ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey
+    )
+      return;
+    if (
+      (e.target instanceof HTMLElement &&
+        e.target.closest("input,select,textarea,dialog")) ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    e.preventDefault();
+    move(directions[e.key], e.type === "keydown");
+  }
+  function stop() {
+    held.clear();
+    look = null;
+  }
+  function down(e: PointerEvent) {
+    if (view !== "Walk" || !e.isPrimary) return;
+    el.setPointerCapture(e.pointerId);
+    look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  }
+  function turn(e: PointerEvent) {
+    if (look?.id !== e.pointerId || view !== "Walk") return;
+    heading -= (e.clientX - look.x) * 0.005;
+    pitch = T.MathUtils.clamp(
+      pitch - (e.clientY - look.y) * 0.004,
+      -1.25,
+      1.22,
+    );
+    look.x = e.clientX;
+    look.y = e.clientY;
+    placeMarker();
+  }
+  host.addEventListener("pointerdown", down);
+  host.addEventListener("pointermove", turn);
+  host.addEventListener("lostpointercapture", stop);
+  window.addEventListener("keydown", key);
+  window.addEventListener("keyup", key);
+  window.addEventListener("blur", stop);
+
+  function reset(overhead = false) {
+    if (!model || !design) return;
+    top = overhead;
+    const { site } = model;
+    const width = site.right - site.left,
+      depth = site.front - site.back;
+    const mx = (site.left + site.right) / 2,
+      mz = (site.back + site.front) / 2;
+    const inside = view === "Interior" || overhead;
+    controls.enabled = view !== "Walk";
+    // Use a wider vertical lens on portrait devices instead of backing through a neighboring house.
+    const tanV = Math.max(
+      inside ? 0.32 : 0.37,
+      (inside ? 0.335 : 0.41) / camera.aspect,
+    );
+    camera.fov =
+      view === "Walk" ? 73 : T.MathUtils.radToDeg(2 * Math.atan(tanV));
+    camera.updateProjectionMatrix();
+    stop();
+    if (view === "Walk") {
+      heading = 0;
+      pitch = -0.14;
+      walkTo();
+      return;
+    }
+    onMarker(null);
+    const rise = inside
+      ? 0
+      : model.pitched
+        ? Math.min(2.1, depth * 0.19) + 0.22
+        : 0.5;
+    const total = design.height + rise;
+    controls.target.set(mx, total * 0.48, mz);
+    const direction = overhead
+      ? new T.Vector3(0, 1, 0.0001)
+      : inside
+        ? new T.Vector3(0.64, 2.25, 1).normalize()
+        : new T.Vector3(0.38, 0.238, 1).normalize();
+    const rightAxis = new T.Vector3()
+      .crossVectors(camera.up, direction)
+      .normalize();
+    const up = new T.Vector3().crossVectors(direction, rightAxis).normalize();
+    const horizontal = tanV * camera.aspect * (inside ? 0.86 : 0.84);
+    const vertical = tanV * (inside ? 0.78 : 0.72);
+    let distance = 1;
+    for (const x of [-1, 1])
+      for (const y of [0, 1])
+        for (const z of [-1, 1]) {
+          const v = new T.Vector3(
+            x * (width * 0.5 + (inside ? 0 : 0.45)),
+            y * total - total * 0.48,
+            z * (depth * 0.5 + (inside ? 0 : 0.45)),
+          );
+          const d = v.dot(direction);
+          distance = Math.max(
+            distance,
+            d + Math.abs(v.dot(rightAxis)) / horizontal,
+            d + Math.abs(v.dot(up)) / vertical,
+          );
+        }
+    controls.maxDistance = Math.max(120, distance * 2.2);
+    camera.position.copy(controls.target).addScaledVector(direction, distance);
+    controls.update();
+    schedule();
+  }
+  function atmosphere() {
+    if (!model || !design) return;
+    const seeSky = setting !== "Studio" && webgl;
+    const { site, hasWalls } = model;
+    const mx = (site.left + site.right) / 2,
+      mz = (site.front + site.back) / 2;
+    const span = Math.max(site.right - site.left, site.front - site.back, 10);
+    const inside = view === "Interior";
+    const warm = evening && seeSky;
+    sky.visible = seeSky;
+    sky.material.uniforms.horizon.value.set(warm ? 0xffc5a0 : 0xe4f0ef);
+    sky.material.uniforms.zenith.value.set(warm ? 0x565c89 : 0x4289c0);
+    const haze = warm ? 0xf3c19e : 0xe4f0ef;
+    scene.background = new T.Color(seeSky ? haze : 0xefefe9);
+    scene.fog = seeSky
+      ? new T.Fog(haze, span * 0.65 + 10, span * 1.5 + 52)
+      : null;
+    sun.color.set(warm ? 0xffac68 : 0xffefda);
+    sun.intensity = warm ? 2.2 : 2.5;
+    sun.target.position.set(mx, 0, mz);
+    sun.position.set(
+      mx - span * 1.3,
+      span * (warm ? 0.56 : 1.65),
+      mz + span * 0.8,
+    );
+    sky.material.uniforms.sun.value
+      .copy(sun.position)
+      .sub(sun.target.position)
+      .normalize();
+    fill.color.set(warm ? 0xaaa8cb : 0xf6faff);
+    fill.groundColor.set(warm ? 0xc59c84 : 0xe4d5bd);
+    fill.intensity = warm ? 1.03 : inside ? 1.87 : 1.46;
+    roomLight.intensity = view === "Walk" ? (warm ? 3.4 : 2.2) : 0;
+    for (let i = 0; i < 2; i++) {
+      sconces[i].intensity = warm && site.entry !== null ? 2.7 : 0;
+      sconces[i].position.set(
+        (site.entry ?? 0) + (i === 0 ? -0.92 : 0.92),
+        1.5,
+        site.front + 0.43,
+      );
+    }
+    interiorLight.position.set(
+      mx,
+      design.height * 0.76,
+      site.front - Math.min((site.front - site.back) * 0.25, 2.4),
+    );
+    interiorLight.intensity = warm ? 13 : 2.2;
+    const pane = palette.get("#9cc2c8", "glass");
+    pane.emissive.set(warm ? 0xffbb66 : 0x21383d);
+    pane.emissiveIntensity = warm ? 0.54 : 0.28;
+    pane.opacity = warm ? 0.45 : 0.24;
+    const range = span * 0.9 + 3;
+    Object.assign(sun.shadow.camera, {
+      left: -range,
+      right: range,
+      top: range,
+      bottom: -range,
+      far: span * 5,
+    });
+    sun.shadow.camera.updateProjectionMatrix();
+    model.covers.visible = !inside;
+    model.doors.visible = view !== "Walk";
+    const backdrop = hasWalls ? setting : "Studio";
+    const nextKey = JSON.stringify([site, backdrop]);
+    if (nextKey !== landKey) {
+      if (garden) {
+        scene.remove(garden);
+        release(garden);
+      }
+      if (webgl) {
+        garden = landscape(site, backdrop, palette);
+        scene.add(garden);
+      }
+      landKey = nextKey;
+    }
+    shadow();
+  }
+  function update(next: Design, options: Options) {
+    const fresh =
+      !design ||
+      next.plan.w !== design.plan.w ||
+      next.plan.h !== design.plan.h ||
+      next.plan.source !== design.plan.source;
+    const adjust =
+      fresh || next.width !== design?.width || options.view !== view;
+    view = options.view;
+    setting = options.setting;
+    evening = options.evening;
+    if (design !== next) {
+      if (model) {
+        for (const root of [
+          model.house,
+          model.doors,
+          model.covers,
+          model.porch,
+        ]) {
+          scene.remove(root);
+          release(root);
+        }
+      }
+      model = buildHouse(next, palette);
+      scene.add(model.house, model.doors, model.covers, model.porch);
+      design = next;
+    }
+    atmosphere();
+    if (adjust) reset();
+    else if (view === "Walk" && model)
+      walkTo({
+        x: (camera.position.x + model.width * 0.5) / model.unit,
+        y: (camera.position.z + model.depth * 0.5) / model.unit,
+      });
+    return {
+      hasWalls: model?.hasWalls,
+      closed: model?.closed,
+      pitched: model?.pitched,
+      webgl,
+    };
+  }
+  const resize = new ResizeObserver(() => {
+    if (!host.clientHeight || !host.clientWidth) return;
+    const previous = camera.aspect;
+    camera.aspect = host.clientWidth / host.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(host.clientWidth, host.clientHeight);
+    if (view !== "Walk" && Math.abs(previous - camera.aspect) > 0.015)
+      reset(top);
+    schedule();
+  });
+  camera.aspect = host.clientWidth / host.clientHeight || 1;
+  renderer.setSize(host.clientWidth, host.clientHeight);
+  resize.observe(host);
+
+  async function save(kind: FileKind) {
+    if (!model) throw Error("No model");
+    let blob: Blob;
+    if (kind === "PNG") {
+      if (!(renderer instanceof T.WebGLRenderer))
+        throw Error("Image export needs WebGL.");
+      draw();
+      blob = await new Promise<Blob>((resolve, reject) =>
+        (el as HTMLCanvasElement).toBlob((b) =>
+          b ? resolve(b) : reject(Error("Image export failed.")),
+        ),
+      );
+    } else {
+      const asset = new T.Group();
+      for (const part of [
+        model.house,
+        model.doors,
+        model.porch,
+        ...(view === "Interior" ? [] : [model.covers]),
+      ]) {
+        const copy = part.clone();
+        copy.visible = true;
+        asset.add(copy);
+      }
+      if (kind === "GLB") {
+        const { GLTFExporter } =
+          await import("three/addons/exporters/GLTFExporter.js");
+        const buffer = await new GLTFExporter().parseAsync(asset, {
+          binary: true,
+        });
+        blob = new Blob([buffer as ArrayBuffer], { type: "model/gltf-binary" });
+      } else {
+        const { OBJExporter } =
+          await import("three/addons/exporters/OBJExporter.js");
+        blob = new Blob([new OBJExporter().parse(asset)], {
+          type: "text/plain",
+        });
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Arko-" + view + "." + kind.toLowerCase();
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  return {
+    update,
+    webgl,
+    reset,
+    walkTo,
+    move,
+    save,
+    zoom(factor: number) {
+      camera.position
+        .sub(controls.target)
+        .multiplyScalar(factor)
+        .add(controls.target);
+      controls.update();
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+      window.removeEventListener("blur", stop);
+      host.removeEventListener("pointerdown", down);
+      host.removeEventListener("pointermove", turn);
+      host.removeEventListener("lostpointercapture", stop);
+      controls.dispose();
+      release(scene);
+      palette.dispose();
+      sky.material.dispose();
+      sky.geometry.dispose();
+      sun.shadow.dispose();
+      if (renderer instanceof T.WebGLRenderer) renderer.dispose();
+      el.remove();
+    },
+  };
+}

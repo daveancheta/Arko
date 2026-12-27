@@ -1,0 +1,406 @@
+import * as T from "three";
+import { contactShadows, detail } from "./interior";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { type Surface, Finishes, projectUV } from "./materials";
+import {
+  bounds,
+  aperture,
+  opening,
+  parts,
+  dimensions,
+  isWindow,
+} from "./objects";
+import { paint, solids, type Plan, type Rect } from "./plan";
+import { footprint, walkStart } from "./footprint";
+
+export type Roof = "Flat" | "Gable";
+export type Design = {
+  plan: Plan;
+  width: number;
+  height: number;
+  finish: string;
+  wall: string;
+  roof: Roof;
+};
+export type Site = {
+  left: number;
+  right: number;
+  front: number;
+  back: number;
+  entry: number | null;
+};
+export const floorColors = ["#e0b988", "#c4c0b6", "#9b6949"];
+
+// Keep draw calls proportional to the material palette rather than the object count.
+export class Batch {
+  private buckets = new Map<T.Material, T.BufferGeometry[]>();
+  constructor(readonly palette: Finishes) {}
+  put(geo: T.BufferGeometry, color: string, surface: Surface = "plain") {
+    const material = this.palette.get(color, surface);
+    const group = this.buckets.get(material) ?? [];
+    // Rounded boxes are non-indexed. A bucket must use a single layout.
+    if (geo.index) {
+      group.push(geo.toNonIndexed());
+      geo.dispose();
+    } else group.push(geo);
+    this.buckets.set(material, group);
+  }
+  block(
+    color: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    surface: Surface = "plain",
+    tilt = 0,
+  ) {
+    const g = new T.BoxGeometry(w, h, d)
+      .rotateX(tilt)
+      .translate(x, y + h / 2, z);
+    if (surface !== "plain")
+      projectUV(g, surface === "grass" ? 3.8 : 2.6, surface === "grain");
+    this.put(g, color, surface);
+  }
+  finish(name: string, target: T.Group) {
+    for (const [material, geos] of this.buckets) {
+      const mesh = new T.Mesh(mergeGeometries(geos), material);
+      mesh.castShadow = !material.transparent;
+      mesh.receiveShadow = true;
+      mesh.name = name;
+      target.add(mesh);
+      for (const geo of geos) geo.dispose();
+    }
+    this.buckets.clear();
+  }
+}
+
+export function release(root: T.Object3D) {
+  root.traverse((child) => {
+    if (child instanceof T.Mesh) {
+      child.geometry.dispose();
+      if (child instanceof T.InstancedMesh) child.dispose();
+      if (child.userData.ownMaterial) child.material.dispose();
+    }
+  });
+  root.clear();
+}
+
+export function buildHouse(
+  { plan, width, height, finish, wall, roof }: Design,
+  palette: Finishes,
+) {
+  const unit = width / plan.w,
+    depth = plan.h * unit;
+  const { mask, closed, rect, coverage } = footprint(plan, width);
+  const [left, back, sx, sz] = rect;
+  const x0 = left * unit - width / 2,
+    z0 = back * unit - depth / 2;
+  const W = sx * unit,
+    D = sz * unit,
+    cx = x0 + W / 2,
+    cz = z0 + D / 2;
+  const site: Site = {
+    left: x0,
+    right: x0 + W,
+    front: z0 + D,
+    back: z0,
+    entry: null,
+  };
+  const house = new T.Group(),
+    covers = new T.Group(),
+    doors = new T.Group(),
+    porch = new T.Group();
+  const builder = new Batch(palette);
+  const cut = { ...plan, pixels: plan.pixels.slice() };
+  const blockers: Rect[] = [];
+  const edits = plan.items ?? [];
+  const slab = solids({ ...plan, pixels: mask });
+  const oak = "#a16c47",
+    graphite = "#373c3a";
+  const isStone = finish === floorColors[1];
+  for (const [x, y, w, h] of slab) {
+    builder.block(
+      finish,
+      (x + w / 2) * unit - width / 2,
+      -0.18,
+      (y + h / 2) * unit - depth / 2,
+      w * unit,
+      0.18,
+      h * unit,
+      isStone ? "stone" : "wood",
+    );
+  }
+  builder.finish("Slab", house);
+  const materialBatches = new Map<string, Batch>();
+  for (const o of edits) {
+    let [a, b] = dimensions(o);
+    let x = o.x * unit - width / 2,
+      z = o.y * unit - depth / 2;
+    const name = o.kind.replaceAll(" ", "_");
+    const batch = materialBatches.get(name) ?? new Batch(palette);
+    materialBatches.set(name, batch);
+    detail(batch, o.kind, x, z, o.turn, a, b, height);
+    if (opening(o)) {
+      const area = aperture(plan, o, unit);
+      paint(cut, area, true);
+      x = (area[0] + area[2] * 0.5) * unit - width / 2;
+      z = (area[1] + area[3] * 0.5) * unit - depth / 2;
+      a = area[o.turn % 2 ? 3 : 2] * unit;
+      b = area[o.turn % 2 ? 2 : 3] * unit;
+      if (
+        o.kind === "Door" &&
+        o.turn % 2 === 0 &&
+        Math.abs(z - site.front) < 0.38
+      )
+        site.entry = x;
+    } else if (o.kind !== "Rug") blockers.push(bounds(o, unit));
+    for (const [c, u, v, r, w, h, d, round] of parts(o.kind, height)) {
+      const glass =
+        c === "#9cc2c8" && (isWindow(o.kind) || o.kind === "Shower");
+      const panel = opening(o) && c === "#fcfaf4";
+      const leaf = o.kind === "Door" && (c === oak || w === 0.04);
+      const plush =
+        ["Sofa", "Armchair", "Bed"].includes(o.kind) &&
+        c !== oak &&
+        c !== "#403c35";
+      const color = panel ? wall : o.kind === "Timber screen" ? "#b78559" : c;
+      const surface = panel
+        ? "wall"
+        : glass
+          ? "glass"
+          : c === oak
+            ? "grain"
+            : plush || o.kind === "Rug"
+              ? "cloth"
+              : "plain";
+      const g = round
+        ? new T.CylinderGeometry(0.5, 0.45, 1, 16).scale(a * w, h, b * d)
+        : plush
+          ? new RoundedBoxGeometry(a * w, h, b * d, 2, 0.075)
+          : new T.BoxGeometry(a * w, h, b * d);
+      g.translate(u * a, v + h / 2, r * b)
+        .rotateY((-o.turn * Math.PI) / 2)
+        .translate(x, 0, z);
+      if (surface !== "plain")
+        projectUV(g, surface === "grain" ? 2.1 : 1.6, surface === "grain");
+      (leaf ? builder : batch).put(g, color, surface);
+    }
+  }
+  builder.finish("Door_leaf", doors);
+  for (const [name, batch] of materialBatches) batch.finish(name, house);
+  const walls = solids(cut);
+  for (const [x, y, w, h] of walls) {
+    builder.block(
+      wall,
+      (x + w / 2) * unit - width / 2,
+      0,
+      (y + h / 2) * unit - depth / 2,
+      w * unit,
+      height,
+      h * unit,
+      "wall",
+    );
+  }
+  builder.finish("Walls", house);
+  contactShadows(house, width, depth, unit, walls, blockers);
+  // A pitched roof only makes sense over a simple rectangle.
+  const pitched = roof === "Gable" && coverage > 0.975 && D < 28 && closed;
+  if (walls.length) {
+    if (pitched) {
+      const rise = Math.min(2.1, D * 0.19),
+        angle = Math.atan2(rise, D * 0.5);
+      const ridge = new T.Shape();
+      ridge.moveTo(-D / 2, 0);
+      ridge.lineTo(0, rise);
+      ridge.lineTo(D / 2, 0);
+      ridge.closePath();
+      const fill = new T.ExtrudeGeometry(ridge, {
+        depth: W,
+        bevelEnabled: false,
+      })
+        .rotateY(Math.PI / 2)
+        .translate(x0, height, cz);
+      builder.put(projectUV(fill, 2.6), wall, "wall");
+      const run = D / 2 + 0.46;
+      for (const s of [-1, 1]) {
+        const y = height + rise / 2 - (0.46 * Math.tan(angle)) / 2;
+        builder.block(
+          graphite,
+          cx,
+          y,
+          cz + (s * run) / 2,
+          W + 0.9,
+          0.15,
+          run / Math.cos(angle),
+          "plain",
+          s * angle,
+        );
+        const steps = Math.min(150, Math.ceil(W / 0.43));
+        for (let k = 0; k <= steps; k++) {
+          builder.block(
+            "#4e5350",
+            cx + (W + 0.84) * (k / steps - 0.5),
+            y + 0.15,
+            cz + (s * run) / 2,
+            0.027,
+            0.038,
+            run / Math.cos(angle),
+            "plain",
+            s * angle,
+          );
+        }
+      }
+      builder.block(
+        "#292e30",
+        cx,
+        height + rise + 0.11,
+        cz,
+        W + 0.98,
+        0.085,
+        0.22,
+      );
+    } else if (coverage > 0.975) {
+      builder.block(
+        "#a87349",
+        cx,
+        height,
+        cz,
+        W + 0.92,
+        0.12,
+        D + 0.92,
+        "wood",
+      );
+      builder.block(graphite, cx, height + 0.12, cz, W + 1, 0.085, D + 1);
+      builder.block(
+        wall,
+        cx,
+        height + 0.205,
+        cz,
+        W + 0.98,
+        0.28,
+        D + 0.98,
+        "wall",
+      );
+      builder.block(
+        "#a7a69e",
+        cx,
+        height + 0.484,
+        cz,
+        W + 0.66,
+        0.015,
+        D + 0.66,
+        "stone",
+      );
+    } else {
+      for (const [x, y, w, h] of slab) {
+        builder.block(
+          graphite,
+          (x + w / 2) * unit - width / 2,
+          height,
+          (y + h / 2) * unit - depth / 2,
+          w * unit,
+          0.12,
+          h * unit,
+        );
+        builder.block(
+          wall,
+          (x + w / 2) * unit - width / 2,
+          height + 0.12,
+          (y + h / 2) * unit - depth / 2,
+          w * unit,
+          0.18,
+          h * unit,
+          "wall",
+        );
+      }
+    }
+    builder.finish("Roof", covers);
+  }
+  if (site.entry !== null && height > 2.22) {
+    const ex = site.entry,
+      front = site.front;
+    const eave = Math.min(height - 0.12, 2.48);
+    builder.block(
+      "#b18860",
+      ex,
+      eave - 0.075,
+      front + 0.66,
+      2.96,
+      0.08,
+      1.55,
+      "wood",
+    );
+    builder.block(graphite, ex, eave, front + 0.66, 3, 0.105, 1.57);
+    builder.block(
+      "#d4d2c6",
+      ex,
+      -0.18,
+      front + 0.76,
+      3.14,
+      0.18,
+      1.59,
+      "stone",
+    );
+    for (let i = 0; i < 9; i++) {
+      builder.block(
+        "#ab794e",
+        ex + 1.37,
+        0,
+        front + 0.14 + i * 0.145,
+        0.1,
+        eave - 0.07,
+        0.08,
+        "grain",
+      );
+    }
+    for (const s of [-1, 1]) {
+      builder.block(
+        graphite,
+        ex + s * 0.92,
+        1.38,
+        front + 0.045,
+        0.13,
+        0.32,
+        0.11,
+      );
+      builder.block(
+        "#ffe3a1",
+        ex + s * 0.92,
+        1.45,
+        front + 0.056,
+        0.138,
+        0.185,
+        0.12,
+        "lit",
+      );
+    }
+    builder.finish("Canopy", porch);
+  }
+  const collision = { ...cut, pixels: cut.pixels.slice() };
+  for (const o of edits) {
+    if (isWindow(o.kind)) paint(collision, aperture(plan, o, unit));
+    if (!opening(o) && o.kind !== "Rug" && o.kind !== "Stairs")
+      paint(collision, bounds(o, unit));
+  }
+  const start = (near?: { x: number; y: number }) =>
+    walkStart(collision, mask, width, [], near);
+  return {
+    house,
+    doors,
+    covers,
+    porch,
+    site,
+    closed,
+    pitched,
+    start,
+    collision,
+    unit,
+    width,
+    depth,
+    hasWalls: !!walls.length,
+  };
+}
+export type House = ReturnType<typeof buildHouse>;

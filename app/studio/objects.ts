@@ -1,0 +1,453 @@
+import type { Plan, Rect } from "./plan";
+
+export const sizes = {
+  Door: [0.94, 0.22],
+  Window: [1.65, 0.22],
+  "High window": [1.84, 0.22],
+  "Glass wall": [2.38, 0.22],
+  "Timber screen": [1.5, 0.15],
+  Sofa: [2.3, 0.92],
+  Armchair: [0.86, 0.82],
+  Bed: [1.65, 2.1],
+  Wardrobe: [1.8, 0.6],
+  Nightstand: [0.5, 0.46],
+  "Dining table": [1.7, 0.9],
+  Chair: [0.47, 0.5],
+  "Coffee table": [1.1, 0.6],
+  Desk: [1.45, 0.65],
+  "TV console": [1.8, 0.42],
+  Bookshelf: [1, 0.36],
+  Counter: [1.8, 0.65],
+  Sink: [0.9, 0.65],
+  Stove: [0.65, 0.65],
+  Fridge: [0.82, 0.74],
+  Island: [2, 1],
+  Toilet: [0.44, 0.72],
+  Bath: [1.7, 0.78],
+  Shower: [0.95, 0.95],
+  Washer: [0.64, 0.65],
+  Plant: [0.55, 0.55],
+  Rug: [2.8, 1.95],
+  Stairs: [1, 3.6],
+};
+export type Kind = keyof typeof sizes;
+export type Item = {
+  kind: Kind;
+  x: number;
+  y: number;
+  turn: number;
+  scale: number;
+};
+export const item = (
+  kind: Kind,
+  x: number,
+  y: number,
+  turn = 0,
+  scale = 1,
+): Item => ({ kind, x, y, turn, scale });
+export const isWindow = (k: Kind) =>
+  k === "Window" || k === "High window" || k === "Glass wall";
+export const opening = (o: Item) => o.kind === "Door" || isWindow(o.kind);
+export function dimensions(o: Item) {
+  const [w, d] = sizes[o.kind];
+  return [w * o.scale, opening(o) ? d : d * o.scale];
+}
+export function bounds(o: Item, unit: number): Rect {
+  const [a, b] = dimensions(o).map((n) => Math.max(1, Math.round(n / unit)));
+  const [w, h] = o.turn % 2 ? [b, a] : [a, b];
+  return [Math.round(o.x - w / 2), Math.round(o.y - h / 2), w, h];
+}
+// Find the nearest aligned stroke. Inspect the middle of the opening so
+// perpendicular walls at either jamb cannot inflate its thickness.
+function wallBand(plan: Plan, o: Item, unit: number, vertical: boolean) {
+  const { pixels, w, h } = plan;
+  const across = vertical ? o.x : o.y,
+    along = vertical ? o.y : o.x;
+  const limit = vertical ? w : h;
+  const half = Math.max(2, Math.round((dimensions(o)[0] * 0.32) / unit));
+  const radius = Math.max(4, Math.min(24, Math.ceil(0.4 / unit)));
+  const lo = Math.max(0, Math.floor(along) - half);
+  const hi = Math.min(vertical ? h : w, Math.ceil(along) + half);
+  const bands: { first: number; last: number; score: number }[] = [];
+  for (
+    let i = Math.max(0, Math.floor(across) - radius);
+    i < Math.min(limit, across + radius);
+    i++
+  ) {
+    let hits = 0;
+    for (let j = lo; j < hi; j++)
+      hits += pixels[vertical ? j * w + i : i * w + j];
+    if (hits < (hi - lo) * 0.52) continue;
+    const score = hits / (hi - lo) - Math.abs(i + 0.5 - across) * unit;
+    const prev = bands.at(-1);
+    if (prev && prev.last === i) {
+      prev.last = i + 1;
+      prev.score = Math.max(score, prev.score);
+    } else bands.push({ first: i, last: i + 1, score });
+  }
+  return bands.sort((a, b) => b.score - a.score)[0];
+}
+
+export function snap(plan: Plan, o: Item, unit: number): Item {
+  if (!opening(o)) return o;
+  const h = wallBand(plan, o, unit, false),
+    v = wallBand(plan, o, unit, true);
+  if (!h && !v) return o;
+  if (!h || (v && v.score > h.score))
+    return { ...o, turn: o.turn % 2 ? o.turn : 1, x: (v.first + v.last) / 2 };
+  return { ...o, turn: o.turn % 2 ? 0 : o.turn, y: (h.first + h.last) / 2 };
+}
+
+export function aperture(plan: Plan, o: Item, unit: number): Rect {
+  const rect = bounds(o, unit);
+  const vertical = o.turn % 2 === 1;
+  const band = wallBand(plan, o, unit, vertical);
+  if (band) {
+    const axis = vertical ? 0 : 1;
+    rect[axis] = band.first;
+    rect[axis + 2] = band.last - band.first;
+  }
+  return rect;
+}
+export function furnished(p: Plan): Plan {
+  return {
+    ...p,
+    items: [
+      item("Rug", 76, 102),
+      item("Bed", 73, 49),
+      item("Nightstand", 31, 24),
+      item("Nightstand", 115, 24),
+      item("Wardrobe", 52, 165, 2),
+      item("Plant", 129, 159),
+      item("Bath", 46, 204),
+      item("Toilet", 21, 258, 3),
+      item("Sink", 117, 277, 2),
+      item("Counter", 190, 19),
+      item("Stove", 231, 18),
+      item("Island", 201, 85, 1),
+      item("Chair", 176, 65, 3),
+      item("Chair", 176, 93, 3),
+      item("Plant", 157, 285, 0, 0.82),
+      item("Fridge", 229, 64, 1, 0.88),
+      item("Shower", 271, 24),
+      item("Toilet", 375, 26, 1),
+      item("Sink", 323, 19),
+      item("Dining table", 325, 127),
+      item("Chair", 279, 116, 3),
+      item("Chair", 370, 116, 1),
+      item("Chair", 279, 140, 3),
+      item("Chair", 370, 140, 1),
+      item("Rug", 327, 222),
+      item("Sofa", 330, 184),
+      item("Coffee table", 327, 223),
+      item("TV console", 347, 284, 2),
+      item("Plant", 379, 185),
+      item("Armchair", 377, 235, 1),
+      item("Door", 281, 296, 0, 1.15),
+      item("Door", 148, 106, 1),
+      item("Door", 315, 92),
+      item("Window", 76, 4),
+      item("Window", 4, 111, 1, 1.42),
+      item("High window", 45, 296),
+      item("Timber screen", 116, 299, 0, 1.12),
+      item("Timber screen", 363, 299, 0, 1.39),
+      item("Window", 396, 127, 1, 0.91),
+      item("High window", 198, 4),
+      item("Door", 88, 243, 1),
+      item("Window", 396, 220, 1),
+      item("Glass wall", 195, 296),
+    ],
+  };
+}
+
+// Infer detached symbols from their connected ink, physical size and aspect ratio.
+export function recognize(plan: Plan, width: number, threshold: number): Plan {
+  const { w, h, source } = plan;
+  if (!source) return plan;
+  const unit = width / w,
+    pixels = plan.pixels.slice(),
+    items: Item[] = [];
+  const ink = pixels.map((_, i) =>
+    Number(source.data[i * 4 + 1] < Math.max(190, threshold)),
+  );
+  for (let i = 0; i < ink.length && items.length < 100; i++) {
+    if (!ink[i]) continue;
+    const stack = [i];
+    ink[i] = 0;
+    let l = w,
+      t = h,
+      r = 0,
+      b = 0;
+    for (let k = 0; k < stack.length; k++) {
+      const j = stack[k],
+        x = j % w,
+        y = Math.floor(j / w);
+      l = Math.min(l, x);
+      r = Math.max(r, x);
+      t = Math.min(t, y);
+      b = Math.max(b, y);
+      for (const n of [j - w, j + w, j - 1, j + 1]) {
+        if (ink[n] && Math.abs((n % w) - x) <= 1) {
+          stack.push(n);
+          ink[n] = 0;
+        }
+      }
+    }
+    const a = r - l + 1,
+      d = b - t + 1,
+      long = Math.max(a, d) * unit,
+      short = Math.min(a, d) * unit;
+    if (
+      short < 0.35 ||
+      long > 2.65 ||
+      long / short > 4 ||
+      stack.length < 1.7 * (a + d) ||
+      stack.length > 0.55 * a * d
+    )
+      continue;
+    const x = (l + r + 1) / 2,
+      y = (t + b + 1) / 2;
+    if (
+      items.some((o) => {
+        const [u, v, s, z] = bounds(o, unit);
+        return x >= u && x <= u + s && y >= v && y <= v + z;
+      })
+    )
+      continue;
+    const kind: Kind =
+      long < 0.68
+        ? "Chair"
+        : long < 0.9 && short < 0.55
+          ? "Toilet"
+          : long < 1
+            ? "Armchair"
+            : long > 1.78 && short > 1.14
+              ? "Bed"
+              : long > 1.8 && short > 0.73
+                ? "Sofa"
+                : long > 1.4 && short < 0.7
+                  ? "Counter"
+                  : long > 1.35
+                    ? "Dining table"
+                    : "Coffee table";
+    const [mw, md] = sizes[kind];
+    items.push(
+      item(kind, x, y, Number(a > d !== mw > md), long / Math.max(mw, md)),
+    );
+    for (let row = t; row <= b; row++)
+      pixels.fill(0, row * w + l, row * w + r + 1);
+  }
+  // Match gaps bounded by two straight wall runs on adjacent scanlines.
+  function gaps(
+    rows: number,
+    cols: number,
+    stride: number,
+    step: number,
+    turn: number,
+  ) {
+    const minRun = Math.max(5, Math.ceil(0.38 / unit));
+    const runs = new Map<
+      number,
+      { start: number; end: number; first: number; last: number }
+    >();
+    for (let row = 0; row < rows; row++) {
+      let previous = -1;
+      for (let x = 0; x < cols;) {
+        if (!pixels[row * stride + x * step]) {
+          x++;
+          continue;
+        }
+        const first = x;
+        while (x < cols && pixels[row * stride + x * step]) x++;
+        if (x - first < minRun) continue;
+        const length = (first - previous) * unit;
+        if (previous >= 0 && length >= 0.68 && length <= 2.45) {
+          const key = previous * cols + first;
+          const old = runs.get(key);
+          if (old && old.last === row - 1) old.last = row;
+          else if (!old || old.last === old.first)
+            runs.set(key, {
+              start: previous,
+              end: first,
+              first: row,
+              last: row,
+            });
+        }
+        previous = x;
+      }
+    }
+    for (const r of runs.values()) {
+      if (
+        r.last === r.first ||
+        (r.last - r.first + 1) * unit > 0.45 ||
+        items.length >= 120
+      )
+        continue;
+      const along = (r.start + r.end) / 2,
+        across = (r.first + r.last + 1) / 2;
+      const length = (r.end - r.start) * unit;
+      const kind = length <= 1.18 ? "Door" : "Window";
+      const x = turn ? across : along,
+        y = turn ? along : across;
+      if (!items.some((o) => Math.hypot(o.x - x, o.y - y) * unit < 0.4))
+        items.push(item(kind, x, y, turn, length / sizes[kind][0]));
+    }
+  }
+  gaps(h, w, w, 1, 0);
+  gaps(w, h, 1, w, 1);
+  return { ...plan, pixels, items };
+}
+
+export type Part = [
+  string,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  boolean,
+];
+// Horizontal coordinates are fractions of the footprint. Vertical distances are metres.
+export function parts(kind: Kind, height: number) {
+  const out: Part[] = [];
+  const oak = "#a16c47",
+    dark = "#403c35",
+    linen = "#eae3d6",
+    sage = "#708478",
+    white = "#fcfaf4",
+    glass = "#9cc2c8";
+  function box(
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    round = false,
+  ) {
+    if (h > 0) out.push([c, x, y, z, w, h, d, round]);
+  }
+  const slab = (c: string, y: number, h: number) => box(c, 0, y, 0, 1, h, 1);
+  const legs = (h: number) => {
+    for (const x of [-0.4, 0.4])
+      for (const z of [-0.38, 0.38]) box(dark, x, 0, z, 0.075, h, 0.1);
+  };
+  switch (kind) {
+    case "Timber screen":
+      for (let j = 0; j < 18; j++)
+        box(oak, (j + 0.5) / 18 - 0.5, 0, 0, 0.04, height, 1);
+      break;
+    case "Door":
+    case "Glass wall":
+    case "High window":
+    case "Window": {
+      const window = isWindow(kind),
+        s =
+          kind === "High window"
+            ? Math.min(1.58, height * 0.56)
+            : kind === "Window"
+              ? Math.min(0.84, height * 0.32)
+              : 0,
+        e = Math.min(window ? 2.32 : 2.18, height);
+      slab(white, 0, s);
+      slab(white, e, height - e);
+      for (const x of [-0.483, 0.483]) box(dark, x, s, 0, 0.035, e - s, 1);
+      box(dark, 0, e - 0.07, 0, 1, 0.07, 1);
+      if (window) {
+        box(glass, 0, s, 0, 0.94, e - s - 0.07, 0.12);
+        box(dark, 0, s, 0, 0.02, e - s, 0.6);
+        slab(dark, s, 0.06);
+      } else {
+        box(oak, 0, 0, 0, 0.94, e - 0.07, 0.23);
+        box(dark, 0.33, e * 0.45, 0, 0.04, 0.4, 0.54);
+      }
+      break;
+    }
+    case "Bed":
+      slab(oak, 0, 0.32);
+      slab(linen, 0.32, 0.23);
+      box(oak, 0, 0, -0.47, 1, 1, 0.06);
+      box(sage, 0, 0.55, 0.16, 1, 0.1, 0.68);
+      for (const x of [-0.24, 0.24])
+        box(white, x, 0.55, -0.31, 0.41, 0.14, 0.24);
+      break;
+    case "Sofa":
+    case "Armchair": {
+      const n = kind === "Sofa" ? 3 : 1;
+      legs(0.15);
+      slab(sage, 0.15, 0.24);
+      for (let j = 0; j < n; j++) {
+        const x = ((j + 0.5) * 0.8) / n - 0.4;
+        box(sage, x, 0.38, 0.1, 0.78 / n, 0.12, 0.76);
+        box(sage, x, 0.39, -0.385, 0.79 / n, 0.52, 0.22);
+      }
+      for (const x of [-0.45, 0.45]) box(sage, x, 0.15, 0, 0.1, 0.53, 1);
+      break;
+    }
+    case "Dining table":
+    case "Desk":
+    case "Coffee table":
+    case "Chair": {
+      const top =
+        kind === "Chair" ? 0.43 : kind === "Coffee table" ? 0.36 : 0.74;
+      legs(top);
+      slab(oak, top, 0.06);
+      if (kind === "Chair") box(oak, 0, 0.45, -0.44, 1, 0.45, 0.11);
+      break;
+    }
+    case "Rug":
+      slab("#c1b399", 0, 0.015);
+      break;
+    case "Plant":
+      box("#b57853", 0, 0, 0, 0.65, 0.48, 0.65, true);
+      box("#493927", 0, 0.48, 0, 0.59, 0.02, 0.59, true);
+      break;
+    case "Stairs":
+      for (let i = 0; i < 15; i++)
+        box(oak, 0, 0, (i - 7) / 15, 1, (height * (15 - i)) / 15, 1 / 15);
+      break;
+    case "Toilet":
+      box(white, 0, 0, 0.09, 0.94, 0.43, 0.8, true);
+      box(white, 0, 0, -0.38, 1, 0.82, 0.24);
+      box("#b2c7ca", 0, 0.43, 0.1, 0.6, 0.01, 0.45, true);
+      break;
+    case "Shower":
+      slab(white, 0, 0.08);
+      box(glass, -0.48, 0.08, 0, 0.03, 1.95, 1);
+      box(glass, 0, 0.08, -0.48, 1, 1.95, 0.03);
+      break;
+    case "Bath":
+      slab(white, 0, 0.55);
+      box(glass, 0, 0.55, 0, 0.87, 0.01, 0.76);
+      break;
+    case "Bookshelf":
+      for (let i = 0; i < 6; i++) slab(oak, i * 0.36, 0.04);
+      for (const x of [-0.47, 0.47]) box(oak, x, 0, 0, 0.06, 1.84, 1);
+      break;
+    default: {
+      const h =
+        kind === "Fridge" || kind === "Wardrobe"
+          ? 1.98
+          : kind === "TV console" || kind === "Nightstand"
+            ? 0.48
+            : 0.88;
+      slab(kind === "Washer" || kind === "Fridge" ? linen : oak, 0, h);
+      slab(linen, h, 0.04);
+      box(dark, 0, 0.04, 0.5, 0.012, h - 0.06, 0.016);
+      if (kind === "Sink") {
+        box(glass, 0, h + 0.04, 0.06, 0.73, 0.02, 0.59);
+        box(dark, 0, h + 0.04, -0.34, 0.05, 0.23, 0.06);
+      }
+      if (kind === "Stove")
+        for (const x of [-0.22, 0.22])
+          for (const z of [-0.23, 0.23])
+            box(dark, x, h + 0.04, z, 0.32, 0.025, 0.32, true);
+      if (kind === "TV console")
+        box("#262825", 0, h + 0.04, -0.25, 0.84, 0.84, 0.09);
+      if (kind === "Washer") box(dark, 0, 0.22, 0.51, 0.66, 0.5, 0.04);
+    }
+  }
+  return out;
+}

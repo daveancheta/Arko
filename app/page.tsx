@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import Link from "next/link";
 import Image from "next/image";
 import { useRef, useState } from "react";
 
@@ -32,14 +33,14 @@ export default function Home() {
       <header>
         <a className="brand" href="#overview"><Image src="/arko.svg" alt="" width={38} height={38}/>Arko</a>
         <nav><a href="#overview">Exterior studies</a><a href="#tour">Floor plan tour</a></nav>
-        <button className="primary" onClick={start}>Start a brief <Arrow angle={-45}/></button>
+        <Link className="primary" href="/studio">Open studio <Arrow angle={-45}/></Link>
       </header>
       <section className="hero">
         <div className="intro">
           <h1>From idea to<br/>3D space.</h1>
-          <p>Arko turns simple prompts and 2D floor plans into interactive 3D spaces with AI.</p>
+          <p>Upload a floor plan or draw your own walls. Explore your space in 3D, right in your browser.</p>
           <div className="actions">
-            <a className="primary" href="#tour">Explore the plan <Arrow angle={90}/></a>
+            <Link className="primary" href="/studio">Floor plan to 3D <Arrow/></Link>
             <button onClick={()=>{edit(prompt);start()}}>View brief <Arrow angle={-45}/></button>
           </div>
         </div>
