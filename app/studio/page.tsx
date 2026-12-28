@@ -5,13 +5,11 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
 import {
-  ArrowUpFromLine,
   ArrowDownToLine,
   FileBox,
   Box,
   Camera,
   ChevronDown,
-  SlidersHorizontal,
   Layers,
   SquareDashed,
   Check,
@@ -24,7 +22,6 @@ import {
 } from "lucide-react";
 import { example } from "./plan";
 import { furnished } from "./objects";
-import { defaults, type Original } from "./sheet";
 import { Editor } from "./editor";
 import type { Design } from "./build";
 import type { FileKind, Marker, Options, SceneApi } from "./scene";
@@ -39,16 +36,7 @@ const Viewer = dynamic(() => import("./viewer"), {
     </div>
   ),
 });
-const Importer = dynamic(() => import("./importer"), {
-  ssr: false,
-  loading: () => (
-    <div className="loading">
-      <LoaderCircle className="spin" />
-      Opening drawing…
-    </div>
-  ),
-});
-type Project = Design & { original?: Original; title: string };
+type Project = Design & { title: string };
 const floors = {
   "Natural oak": "#e0b988",
   Concrete: "#c4c0b6",
@@ -147,7 +135,6 @@ export default function Studio() {
   const [project, setProject] = useState(sample);
   const [past, history] = useState<Project[]>([]);
   const [future, forward] = useState<Project[]>([]);
-  const [pending, open] = useState<Original | null>(null);
   const [menu, showMenu] = useState<"project" | "export" | null>(null);
   const [error, setError] = useState("");
   const [exporting, busy] = useState(false);
@@ -160,9 +147,7 @@ export default function Studio() {
     evening: false,
   });
   const api = useRef<SceneApi | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const [dropping, setDropping] = useState(false);
-  const { plan, width, height, finish, wall, roof, original } = project;
+  const { plan, width, height, finish, wall, roof } = project;
   function commit(next: Project) {
     history((old) => [...old.slice(-24), project]);
     forward([]);
@@ -184,17 +169,10 @@ export default function Studio() {
     commit(next);
     setOptions({ ...options, view });
     showMenu(null);
-    open(null);
     if (view === "Interior" && !next.plan.pixels.includes(1)) {
       expand(false);
       showTab("plan");
     } else showTab("model");
-  }
-  function read(file: File | undefined) {
-    if (file) {
-      setError("");
-      open({ file, adjust: defaults });
-    }
   }
   async function download(format: FileKind) {
     if (!api.current) {
@@ -224,33 +202,7 @@ export default function Studio() {
     return () => window.removeEventListener("keydown", escape);
   }, []);
   return (
-    <main
-      className="studio"
-      data-expanded={expanded}
-      data-tab={tab}
-      onDragEnter={(e) => {
-        if (!menu && !pending && e.dataTransfer.types.includes("Files"))
-          setDropping(true);
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-          setDropping(false);
-      }}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("Files")) e.preventDefault();
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDropping(false);
-        if (!pending && !menu) read(e.dataTransfer.files[0]);
-      }}
-    >
-      {dropping && (
-        <div className="dropArea">
-          <strong>Drop a floor plan to preview</strong>PNG, JPEG, WebP or PDF up
-          to 25 MB
-        </div>
-      )}
+    <main className="studio" data-expanded={expanded} data-tab={tab}>
       <header>
         <Link href="/" className="brand">
           <Image src="/arko.svg" alt="" width={34} height={34} />
@@ -263,25 +215,6 @@ export default function Studio() {
         >
           <span>{project.title}</span>
           <ChevronDown />
-        </button>
-        <input
-          ref={file}
-          hidden
-          type="file"
-          accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"
-          onChange={(e) => {
-            read(e.target.files?.[0]);
-            e.target.value = "";
-          }}
-        />
-        <button
-          className="upload"
-          aria-label="Upload floor plan"
-          title="Upload a PNG, JPEG, WebP or PDF"
-          onClick={() => file.current?.click()}
-        >
-          <ArrowUpFromLine />
-          Upload<span> plan</span>
         </button>
         <button
           className="primary"
@@ -309,17 +242,10 @@ export default function Studio() {
         <aside className="draft">
           <div className="panelHeading">
             <h1>Floor plan</h1>
-            {original ? (
-              <button className="adjust" onClick={() => open(original)}>
-                <SlidersHorizontal />
-                Adjust import
-              </button>
-            ) : (
-              <button className="adjust" onClick={() => showMenu("project")}>
-                <Layers />
-                {project.title === "Garden House" ? "Sample" : "Project"}
-              </button>
-            )}
+            <button className="adjust" onClick={() => showMenu("project")}>
+              <Layers />
+              {project.title === "Garden House" ? "Sample" : "Project"}
+            </button>
           </div>
           <Editor
             key={project.title + "-" + plan.w + "-" + plan.h}
@@ -435,27 +361,6 @@ export default function Studio() {
           />
         </section>
       </div>
-      {pending && (
-        <Importer
-          original={pending}
-          reimport={pending.file === original?.file}
-          initialWidth={width}
-          onClose={() => open(null)}
-          apply={(plan, width, original) =>
-            replace(
-              {
-                ...project,
-                title:
-                  original.file.name.replace(/\.[^.]+$/, "") || "Imported plan",
-                original,
-                plan,
-                width,
-              },
-              "Interior",
-            )
-          }
-        />
-      )}
       {menu === "project" && (
         <Modal title="Project" close={() => showMenu(null)}>
           <button onClick={() => replace(sample(), "Exterior")}>

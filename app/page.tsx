@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import Image from "next/image";
@@ -38,7 +38,7 @@ export default function Home() {
       <section className="hero">
         <div className="intro">
           <h1>From idea to<br/>3D space.</h1>
-          <p>Upload a floor plan or draw your own walls. Explore your space in 3D, right in your browser.</p>
+          <p>Draw walls, arrange furniture, and explore your space in 3D right in your browser.</p>
           <div className="actions">
             <Link className="primary" href="/studio">Floor plan to 3D <Arrow/></Link>
             <button onClick={()=>{edit(prompt);start()}}>View brief <Arrow angle={-45}/></button>
