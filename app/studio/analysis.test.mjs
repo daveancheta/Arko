@@ -1,3 +1,4 @@
+import { survey } from "./survey.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyze } from "./analysis.ts";
@@ -296,4 +297,80 @@ test("an opaque coloured floor fill is not mistaken for a slab of wall", () => {
   const { plan, issue } = analyze(source, 12, defaults);
   assert.equal(issue, undefined);
   assert.ok(overlap(plan.pixels, expected.pixels) > 0.97);
+});
+
+test("rooms follow flood boundaries and labels stay inside their own room", () => {
+  const plan = analyze(
+    drawing({ decorations: true }).image(),
+    12,
+    defaults,
+  ).plan;
+  const { survey: report, items } = survey(plan, 12, [
+    { text: "BEDROOM", x: 0.22, y: 0.32, confidence: 94 },
+    { text: "3.45m", x: 0.23, y: 0.37, confidence: 86 },
+    { text: "Kitchen", x: 0.02, y: 0.02, confidence: 98 },
+  ]);
+  assert.equal(report.rooms.length, 5);
+  assert.equal(
+    report.rooms.filter((r) => r.name === "Bedroom" && r.confidence === 94)
+      .length,
+    1,
+  );
+  assert.ok(
+    !report.rooms.some((r) => r.name === "Kitchen" && r.confidence === 98),
+  );
+  assert.equal(report.dimensions[0].text, "3.45m");
+  assert.ok(
+    report.walls.some((w) => w.exterior) &&
+      report.walls.some((w) => !w.exterior),
+  );
+  for (const room of report.rooms) {
+    const area =
+      room.runs.reduce((n, [, , w, h]) => n + w * h, 0) * report.unit ** 2;
+    assert.ok(Math.abs(area - room.area) < 1e-6);
+  }
+  assert.ok(items.some((o) => o.kind === "Bed" && o.span && o.confidence > 70));
+});
+test("empty unlabeled spaces have no inferred furnishings", () => {
+  const plan = analyze(
+    drawing({ shadow: 22, noise: 8 }).image(),
+    12,
+    defaults,
+  ).plan;
+  const result = survey(plan, 12, []);
+  assert.ok(result.survey.rooms.length >= 4);
+  assert.ok(result.items.every(opening));
+  assert.ok(
+    result.survey.rooms.every(
+      (r) => r.name === "Unclassified" || r.name === "Hallway",
+    ),
+  );
+});
+
+test("shared kitchen outlines separate an inset basin from four burner rings", () => {
+  const { mark, image } = drawing();
+  for (const x of [51, 87, 123]) mark([x, 45, 37, 32], 60, 1);
+  mark([58, 50, 23, 21], 60, 1);
+  for (const x of [97, 114])
+    for (const y of [53, 68])
+      for (let i = 0; i < 64; i++)
+        mark(
+          [
+            Math.round(x + 4 * Math.cos(i / 10)),
+            Math.round(y + 4 * Math.sin(i / 10)),
+            1,
+            1,
+          ],
+          60,
+        );
+  const plan = analyze(image(), 12, defaults).plan;
+  const result = survey(plan, 12, [
+    { text: "KITCHEN", confidence: 94, x: 0.23, y: 0.32 },
+  ]);
+  const kinds = result.items
+    .filter((o) => !opening(o))
+    .sort((a, b) => a.x - b.x)
+    .map((o) => o.kind);
+  assert.deepEqual(kinds, ["Sink", "Stove", "Cabinet"]);
+  assert.equal(result.survey.rooms.length, 5);
 });

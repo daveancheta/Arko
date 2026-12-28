@@ -94,7 +94,7 @@ export function buildHouse(
 ) {
   const unit = width / plan.w,
     depth = plan.h * unit;
-  const { mask, closed, rect, coverage } = footprint(plan, width);
+  const { mask, barriers, closed, rect, coverage } = footprint(plan, width);
   const [left, back, sx, sz] = rect;
   const x0 = left * unit - width / 2,
     z0 = back * unit - depth / 2;
@@ -121,7 +121,18 @@ export function buildHouse(
   const oak = "#a16c47",
     graphite = "#373c3a";
   const isStone = finish === floorColors[1];
-  for (const [x, y, w, h] of slab) {
+  // Preserve the exact region contours, including thresholds under doors.
+  const floor =
+    closed && plan.survey
+      ? [
+          ...solids({
+            ...plan,
+            pixels: mask.map((p, i) => (barriers[i] ? 0 : p)),
+          }),
+          ...solids({ ...plan, pixels: barriers }),
+        ]
+      : slab;
+  for (const [x, y, w, h] of floor) {
     builder.block(
       finish,
       (x + w / 2) * unit - width / 2,

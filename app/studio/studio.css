@@ -1062,3 +1062,8 @@
     margin: 8px 0;
   }
 }
+
+.reviewOptions{display:grid;gap:10px;font-size:13px;min-width:0}
+.reviewOptions details{min-width:0}
+.reviewOptions summary{cursor:pointer;color:var(--accent)}
+.reviewOptions select{width:100%;margin-top:6px;border:1px solid var(--line);border-radius:6px;padding:4px}

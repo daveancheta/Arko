@@ -3,6 +3,7 @@ export type Plan = {
   w: number;
   h: number;
   pixels: Uint8Array;
+  survey?: import("./survey").Survey;
   source?: ImageData;
   items?: import("./objects").Item[];
 };

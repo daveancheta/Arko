@@ -9,6 +9,7 @@ export const sizes = {
   Sofa: [2.3, 0.92],
   Armchair: [0.86, 0.82],
   Bed: [1.65, 2.1],
+  Cabinet: [0.8, 0.6],
   Wardrobe: [1.8, 0.6],
   Nightstand: [0.5, 0.46],
   "Dining table": [1.7, 0.9],
@@ -32,6 +33,10 @@ export const sizes = {
 };
 export type Kind = keyof typeof sizes;
 export type Item = {
+  confidence?: number;
+  swing?: number;
+  hinge?: number;
+  span?: [number, number];
   kind: Kind;
   x: number;
   y: number;
@@ -49,7 +54,7 @@ export const isWindow = (k: Kind) =>
   k === "Window" || k === "High window" || k === "Glass wall";
 export const opening = (o: Item) => o.kind === "Door" || isWindow(o.kind);
 export function dimensions(o: Item) {
-  const [w, d] = sizes[o.kind];
+  const [w, d] = o.span ?? sizes[o.kind];
   return [w * o.scale, opening(o) ? d : d * o.scale];
 }
 export function bounds(o: Item, unit: number): Rect {
@@ -305,6 +310,10 @@ export function recognize(
     const scale = Math.min(long / Math.max(mw, md), short / Math.min(mw, md));
     const proposed = item(kind, x, y, Number(a > d !== mw > md), scale);
     if (evidence) {
+      proposed.scale = 1;
+      proposed.span = proposed.turn
+        ? [d * unit, a * unit]
+        : [a * unit, d * unit];
       const [left, top, cols, rows] = bounds(proposed, unit);
       let blocked = false;
       for (let row = top; row < top + rows; row++)

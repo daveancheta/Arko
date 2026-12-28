@@ -35,6 +35,7 @@ export function footprint(plan: Plan, metres: number) {
   }
   close(h, w, 1, w);
   close(w, h, w, 1);
+  const barriers = mask.slice();
   const queue = new Int32Array(w * h);
   let total = 0;
   function visit(i: number) {
@@ -87,6 +88,7 @@ export function footprint(plan: Plan, metres: number) {
   const rect: Rect = [left, top, right - left + 1, bottom - top + 1];
   return {
     mask,
+    barriers,
     closed,
     rect,
     coverage: (w * h - total) / (rect[2] * rect[3]),

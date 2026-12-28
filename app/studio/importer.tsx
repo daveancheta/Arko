@@ -26,7 +26,9 @@ import {
   type Adjustments,
 } from "./sheet";
 import { solids, type Plan, type Rect } from "./plan";
-import { bounds, isWindow } from "./objects";
+import { survey, roomTypes } from "./survey";
+import { useLabels } from "./labels";
+import { bounds, isWindow, sizes, opening, type Kind } from "./objects";
 import { inspectPaper } from "./scan";
 import { useReading } from "./use-reading";
 import type { Reading } from "./analysis";
@@ -213,12 +215,39 @@ function Adjust({
     }
     return true;
   });
-  const plan = reading?.plan;
+  const [ocr, enable] = useState(true);
+  const [details, display] = useState(true);
+  const [edited, revise] = useState<{ base: Plan; plan: Plan }>();
+  const [review, index] = useState(0);
   const blank =
     reading?.issue === "dense" ||
     reading?.issue === "empty" ||
     reading?.issue === "unclear";
-  const busy = !reading && !failed;
+  const scanText = ocr && automatic && !!reading && !blank;
+  const labels = useLabels(drawing, crop, scanText);
+  const recognizing = scanText && !labels;
+  const base = useMemo(
+    () =>
+      reading && !blank
+        ? survey(
+            reading.plan,
+            size,
+            ocr && automatic ? (labels?.words ?? []) : [],
+            objects,
+          )
+        : reading?.plan,
+    [reading, size, ocr, automatic, labels, objects, blank],
+  );
+  const plan = base && edited?.base === base ? edited.plan : base;
+  const rooms = plan?.survey?.rooms ?? [];
+  const picks = plan?.items ?? [];
+  const entries = [...rooms.map((r) => r.name), ...picks.map((o) => o.kind)];
+  const score = (i: number) =>
+    i < rooms.length
+      ? rooms[i].confidence
+      : (picks[i - rooms.length].confidence ?? 0);
+  const current = Math.min(review, entries.length - 1);
+  const busy = (!reading && !failed) || recognizing;
   // Inversion is an aid to detection. The original view and tracing fallback
   // preserve the uploaded colours, in the same coordinate system as the mask.
   const reference = useMemo(
@@ -277,6 +306,7 @@ function Adjust({
       if (show && !blank && tool === "preview" && plan && reading) {
         ctx.fillStyle = "#ffffff98";
         ctx.fillRect(0, 0, w, h);
+        if (details) roomsForPreview(ctx, plan);
         ctx.fillStyle = "#135a4a";
         for (const rect of solids(plan)) ctx.fillRect(...rect);
         ctx.fillStyle = "#2777c7";
@@ -288,6 +318,26 @@ function Adjust({
           ctx.fillRect(...r);
           ctx.strokeStyle = "#a45c2e";
           ctx.strokeRect(...r);
+          if (details && o.kind === "Door" && o.swing && o.hinge) {
+            const radius = Math.max(r[2], r[3]);
+            ctx.beginPath();
+            for (let i = 0; i <= 24; i++) {
+              const angle = (i * Math.PI) / 48,
+                u = o.hinge * radius * (0.5 - Math.cos(angle)),
+                v = o.hinge * Math.sign(o.swing) * radius * Math.sin(angle);
+              ctx.lineTo(
+                o.x + (o.turn % 2 ? v : u),
+                o.y + (o.turn % 2 ? u : v),
+              );
+            }
+            ctx.lineTo(
+              o.x + (o.turn % 2 ? 0 : (o.hinge * radius) / 2),
+              o.y + (o.turn % 2 ? (o.hinge * radius) / 2 : 0),
+            );
+            ctx.stroke();
+          }
+          if (details)
+            caption(ctx, o.kind + " " + o.confidence + "%", r[0], r[1] + 10);
         }
       }
       if (line && tool === "measure") {
@@ -317,6 +367,7 @@ function Adjust({
     reading,
     blank,
     reference,
+    details,
   ]);
   function point(e: PointerEvent<HTMLCanvasElement>): Point {
     const box = e.currentTarget.getBoundingClientRect();
@@ -470,11 +521,135 @@ function Adjust({
         </section>
         <section className="adjustments">
           <Report
-            reading={reading}
+            reading={
+              recognizing
+                ? undefined
+                : reading && plan
+                  ? { ...reading, plan }
+                  : reading
+            }
             failed={failed}
-            progress={progress}
+            progress={recognizing ? "Reading labels and dimensions…" : progress}
             settings={settings}
           />
+          {!blank && automatic && (
+            <div className="reviewOptions">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={ocr}
+                  onChange={(e) => enable(e.target.checked)}
+                />
+                Read English labels
+              </label>
+              {ocr && labels?.error && <p>OCR unavailable. Geometry only.</p>}
+              {plan?.survey && (
+                <>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={details}
+                      onChange={(e) => display(e.target.checked)}
+                    />
+                    Show names and scores
+                  </label>
+                  {!!entries.length && (
+                    <details>
+                      <summary>
+                        Review {rooms.length} spaces and {picks.length} objects
+                      </summary>
+                      <p>
+                        Scores below 70% need review. Scores estimate evidence
+                        strength.
+                      </p>
+                      <select
+                        aria-label="Detection"
+                        value={current}
+                        onChange={(e) => index(+e.target.value)}
+                      >
+                        {entries.map((n, i) => (
+                          <option key={i} value={i}>
+                            {i + 1}. {n} ·{" "}
+                            {score(i) === 100
+                              ? "Confirmed"
+                              : score(i) +
+                                "%" +
+                                (score(i) < 70 ? " · Review" : "")}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Correct type"
+                        value={entries[current]}
+                        onChange={(e) => {
+                          if (!base || !plan.survey) return;
+                          const value = e.target.value;
+                          const items = picks.map((o, i) =>
+                            i + rooms.length === current
+                              ? {
+                                  ...o,
+                                  kind: value as Kind,
+                                  swing: undefined,
+                                  hinge: undefined,
+                                  confidence: 100,
+                                }
+                              : o,
+                          );
+                          if (value === "Remove")
+                            items.splice(current - rooms.length, 1);
+                          revise({
+                            base,
+                            plan: {
+                              ...plan,
+                              items,
+                              survey: {
+                                ...plan.survey,
+                                rooms: rooms.map((r, i) =>
+                                  i === current
+                                    ? { ...r, name: value, confidence: 100 }
+                                    : r,
+                                ),
+                              },
+                            },
+                          });
+                        }}
+                      >
+                        {(current < rooms.length
+                          ? roomTypes
+                          : [
+                              ...Object.keys(sizes).filter(
+                                (k) =>
+                                  opening({
+                                    ...picks[current - rooms.length],
+                                    kind: k as Kind,
+                                  }) === opening(picks[current - rooms.length]),
+                              ),
+                              "Remove",
+                            ]
+                        ).map((k) => (
+                          <option key={k}>{k}</option>
+                        ))}
+                      </select>
+                      {edited?.base === base && (
+                        <button onClick={() => revise(undefined)}>
+                          Reset corrections
+                        </button>
+                      )}
+                    </details>
+                  )}
+                  {!!plan.survey.dimensions.length && (
+                    <p>
+                      Printed values ·{" "}
+                      {plan.survey.dimensions
+                        .slice(0, 8)
+                        .map((t) => t.text)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           {settings.fitted && (
             <div className="autoCrop">
               <span>Margins trimmed</span>
@@ -678,7 +853,7 @@ function Adjust({
         <button onClick={onClose}>Cancel</button>
         <button
           className="primary"
-          disabled={invalid || distorted || !plan || tool !== "preview"}
+          disabled={busy || invalid || distorted || !plan || tool !== "preview"}
           onClick={() =>
             plan &&
             apply(
@@ -788,4 +963,42 @@ function Report({
       {reading && !warning && detections && <p>{detections}</p>}
     </div>
   );
+}
+
+function caption(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  x: number,
+  y: number,
+) {
+  ctx.font = "bold 10px Arial";
+  const width = ctx.measureText(label).width + 6;
+  x = Math.max(0, Math.min(x, ctx.canvas.width - width));
+  y = Math.max(12, Math.min(ctx.canvas.height, y));
+  ctx.fillStyle = "#ffffffec";
+  ctx.fillRect(x, y - 11, width, 14);
+  ctx.fillStyle = "#163b31";
+  ctx.fillText(label, x + 3, y);
+}
+function roomsForPreview(ctx: CanvasRenderingContext2D, plan: Plan) {
+  for (const r of plan.survey?.rooms ?? []) {
+    ctx.fillStyle = r.confidence < 70 ? "#e6bd671c" : "#418c8022";
+    for (const box of r.runs) ctx.fillRect(...box);
+    const label = r.confidence ? r.name + " " + r.confidence + "%" : "Unknown";
+    const [x, y, w, h] = r.box;
+    const anchor = r.runs.find(
+      ([l, t, a, b]) =>
+        r.center[0] >= l &&
+        r.center[0] < l + a &&
+        r.center[1] >= t &&
+        r.center[1] < t + b,
+    );
+    const cx = anchor ? anchor[0] + anchor[2] / 2 : x + w / 2;
+    caption(
+      ctx,
+      label,
+      cx - label.length * 2.6,
+      Math.min(y + h - 4, r.center[1] + 5),
+    );
+  }
 }

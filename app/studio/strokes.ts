@@ -316,7 +316,37 @@ function structural(
   unit: number,
   limit: number,
 ) {
-  const core = withoutFrame(lines, w, h);
+  const structuralLines = withoutFrame(lines, w, h);
+  const cabinetry = new Set<Stroke>();
+  // Repeated short dividers ending at a thin front parallel to a broad
+  // wall describe fitted casework, not a sequence of tiny rooms.
+  for (const front of structuralLines) {
+    if (length(front) * unit < 1.55 || thickness(front) * unit > 0.09) continue;
+    const back = structuralLines.find(
+      (t) =>
+        t.vertical === front.vertical &&
+        thickness(t) >= thickness(front) * 1.8 &&
+        Math.min(t.b, front.b) - Math.max(t.a, front.a) >
+          0.75 * length(front) &&
+        Math.abs(t.lo - front.lo) * unit < 1.05 &&
+        Math.abs(t.lo - front.lo) * unit > 0.35,
+    );
+    if (!back) continue;
+    const dividers = structuralLines.filter(
+      (t) =>
+        t.vertical !== front.vertical &&
+        t.lo >= front.a - 2 &&
+        t.hi <= front.b + 2 &&
+        length(t) * unit < 1.18 &&
+        Math.abs(t.a - Math.min(front.lo, back.lo)) * unit < 0.28 &&
+        Math.abs(t.b - Math.max(front.hi, back.hi)) * unit < 0.28,
+    );
+    if (dividers.length >= 3) {
+      cabinetry.add(front);
+      dividers.forEach((t) => cabinetry.add(t));
+    }
+  }
+  const core = structuralLines.filter((t) => !cabinetry.has(t));
   const span = Math.max(w, h),
     typical = typicalWidth(core, span);
   const substantial = (l: Stroke) => thickness(l) >= 0.45 * typical || l.paired;
