@@ -160,16 +160,32 @@ export function furnished(p: Plan): Plan {
   };
 }
 
+type SymbolEvidence = {
+  ink: Uint8Array;
+  inside?: Uint8Array;
+  thinWalls: boolean;
+  symbols?: Item[];
+};
+
 // Infer detached symbols from their connected ink, physical size and aspect ratio.
-export function recognize(plan: Plan, width: number, threshold: number): Plan {
+export function recognize(
+  plan: Plan,
+  width: number,
+  threshold: number,
+  evidence?: SymbolEvidence,
+): Plan {
   const { w, h, source } = plan;
   if (!source) return plan;
   const unit = width / w,
     pixels = plan.pixels.slice(),
-    items: Item[] = [];
-  const ink = pixels.map((_, i) =>
-    Number(source.data[i * 4 + 1] < Math.max(190, threshold)),
-  );
+    items: Item[] = evidence?.symbols?.slice() ?? [];
+  const ink =
+    // Symbols often touch a printed wall. Split on the accepted structure
+    // so one connected room does not swallow all of its furnishings.
+    evidence?.ink.map((value, i) => (pixels[i] ? 0 : value)) ??
+    pixels.map((_, i) =>
+      Number(source.data[i * 4 + 1] < Math.max(190, threshold)),
+    );
   for (let i = 0; i < ink.length && items.length < 100; i++) {
     if (!ink[i]) continue;
     const stack = [i];
@@ -207,6 +223,37 @@ export function recognize(plan: Plan, width: number, threshold: number): Plan {
       continue;
     const x = (l + r + 1) / 2,
       y = (t + b + 1) / 2;
+    if (evidence) {
+      const middle = Math.floor(y) * w + Math.floor(x);
+      if ((evidence.inside && !evidence.inside[middle]) || pixels[middle])
+        continue;
+      // A furniture symbol needs ink near its perimeter. Dense notes, tree
+      // hatching and room labels should not become beds or cabinets.
+      const inset = Math.max(1, Math.round(0.08 * Math.min(a, d)));
+      let border = 0;
+      const edges = [
+        new Set<number>(),
+        new Set<number>(),
+        new Set<number>(),
+        new Set<number>(),
+      ];
+      for (const j of stack) {
+        const x = j % w,
+          y = Math.floor(j / w);
+        if (Math.min(x - l, r - x, y - t, b - y) < inset) border++;
+        if (x - l < inset) edges[0].add(y);
+        if (r - x < inset) edges[1].add(y);
+        if (y - t < inset) edges[2].add(x);
+        if (b - y < inset) edges[3].add(x);
+      }
+      // A door swing reaches the edge of its box at a single point, while
+      // furniture symbols have a substantial outline on all four sides.
+      if (
+        border < (a + d) * 0.85 ||
+        edges.some((side, index) => side.size < (index < 2 ? d : a) * 0.24)
+      )
+        continue;
+    }
     if (
       items.some((o) => {
         const [u, v, s, z] = bounds(o, unit);
@@ -214,28 +261,65 @@ export function recognize(plan: Plan, width: number, threshold: number): Plan {
       })
     )
       continue;
+    const ratio = long / short;
+    const rounded = !stack.some((j) => {
+      const x = j % w,
+        y = Math.floor(j / w);
+      return (
+        Math.min(x - l, r - x) + Math.min(y - t, b - y) < Math.min(a, d) * 0.05
+      );
+    });
+    let innerInk = 0;
+    if (rounded && evidence) {
+      const pad = Math.ceil(Math.min(a, d) * 0.12);
+      for (let row = t + pad; row <= b - pad; row++)
+        for (let col = l + pad; col <= r - pad; col++)
+          innerInk += evidence.ink[row * w + col];
+    }
     const kind: Kind =
-      long < 0.68
-        ? "Chair"
-        : long < 0.9 && short < 0.55
-          ? "Toilet"
-          : long < 1
-            ? "Armchair"
-            : long > 1.78 && short > 1.14
-              ? "Bed"
-              : long > 1.8 && short > 0.73
-                ? "Sofa"
-                : long > 1.4 && short < 0.7
-                  ? "Counter"
-                  : long > 1.35
-                    ? "Dining table"
-                    : "Coffee table";
+      rounded &&
+      evidence &&
+      innerInk < 0.35 * Math.min(a, d) &&
+      ratio > 1.78 &&
+      ratio < 2.55 &&
+      long >= 1.45 &&
+      short > 0.62 &&
+      short < 1.2
+        ? "Bath"
+        : long < 0.68
+          ? "Chair"
+          : long < 0.9 && short < 0.55
+            ? "Toilet"
+            : long < 1
+              ? "Armchair"
+              : long > 1.78 && short > 1.14 && ratio < 1.7
+                ? "Bed"
+                : long > 1.8 && short > 0.73
+                  ? "Sofa"
+                  : long > 1.4 && short < 0.7
+                    ? "Counter"
+                    : long > 1.35
+                      ? "Dining table"
+                      : "Coffee table";
     const [mw, md] = sizes[kind];
-    items.push(
-      item(kind, x, y, Number(a > d !== mw > md), long / Math.max(mw, md)),
-    );
-    for (let row = t; row <= b; row++)
-      pixels.fill(0, row * w + l, row * w + r + 1);
+    const scale = Math.min(long / Math.max(mw, md), short / Math.min(mw, md));
+    const proposed = item(kind, x, y, Number(a > d !== mw > md), scale);
+    if (evidence) {
+      const [left, top, cols, rows] = bounds(proposed, unit);
+      let blocked = false;
+      for (let row = top; row < top + rows; row++)
+        if (
+          pixels.subarray(row * w + left, row * w + left + cols).includes(1)
+        ) {
+          blocked = true;
+          break;
+        }
+      if (blocked) continue;
+    }
+    items.push(proposed);
+    // Automatic detection has already separated wall structure from symbols.
+    // Even in manual mode never erase unrelated strokes inside a bounding box.
+    if (!evidence) for (const j of stack) pixels[j] = 0;
   }
   // Match gaps bounded by two straight wall runs on adjacent scanlines.
   function gaps(
@@ -245,7 +329,7 @@ export function recognize(plan: Plan, width: number, threshold: number): Plan {
     step: number,
     turn: number,
   ) {
-    const minRun = Math.max(5, Math.ceil(0.38 / unit));
+    const minRun = Math.max(5, Math.ceil(0.235 / unit));
     const runs = new Map<
       number,
       { start: number; end: number; first: number; last: number }
@@ -259,9 +343,12 @@ export function recognize(plan: Plan, width: number, threshold: number): Plan {
         }
         const first = x;
         while (x < cols && pixels[row * stride + x * step]) x++;
-        if (x - first < minRun) continue;
+        if (x - first < minRun) {
+          previous = -1;
+          continue;
+        }
         const length = (first - previous) * unit;
-        if (previous >= 0 && length >= 0.68 && length <= 2.45) {
+        if (previous >= 0 && length >= 0.56 && length <= 2.45) {
           const key = previous * cols + first;
           const old = runs.get(key);
           if (old && old.last === row - 1) old.last = row;
@@ -278,7 +365,7 @@ export function recognize(plan: Plan, width: number, threshold: number): Plan {
     }
     for (const r of runs.values()) {
       if (
-        r.last === r.first ||
+        (r.last === r.first && !evidence?.thinWalls) ||
         (r.last - r.first + 1) * unit > 0.45 ||
         items.length >= 120
       )
@@ -286,7 +373,31 @@ export function recognize(plan: Plan, width: number, threshold: number): Plan {
       const along = (r.start + r.end) / 2,
         across = (r.first + r.last + 1) / 2;
       const length = (r.end - r.start) * unit;
-      const kind = length <= 1.18 ? "Door" : "Window";
+      let glazed = false;
+      if (evidence) {
+        // A narrow window can be door-sized. Look for a continuous glazing
+        // line across the opening, away from the ends of the jambs.
+        for (let row = r.first; row <= r.last; row++) {
+          let hits = 0;
+          for (let k = r.start; k < r.end; k++)
+            hits += evidence.ink[row * stride + k * step];
+          if (hits >= (r.end - r.start) * 0.73) {
+            glazed = true;
+            break;
+          }
+        }
+        // Do not put glazing across an unmarked interior passage.
+        if (length > 1.18 && !glazed && evidence.inside) {
+          const middle = Math.floor(along) * step;
+          const pad = Math.max(2, Math.round(0.14 / unit));
+          if (
+            evidence.inside[(r.first - pad) * stride + middle] &&
+            evidence.inside[(r.last + pad) * stride + middle]
+          )
+            continue;
+        }
+      }
+      const kind = glazed || length > 1.18 ? "Window" : "Door";
       const x = turn ? across : along,
         y = turn ? along : across;
       if (!items.some((o) => Math.hypot(o.x - x, o.y - y) * unit < 0.4))

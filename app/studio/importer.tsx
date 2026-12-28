@@ -12,10 +12,11 @@ import {
   Ruler,
   ArrowRight,
   LoaderCircle,
+  ScanLine,
+  CircleAlert,
 } from "lucide-react";
 import {
   readSheet,
-  estimateTilt,
   trim,
   extract,
   prepare,
@@ -24,8 +25,11 @@ import {
   type Original,
   type Adjustments,
 } from "./sheet";
-import { detect, joinFaces, solids, type Plan, type Rect } from "./plan";
-import { recognize, bounds } from "./objects";
+import { solids, type Plan, type Rect } from "./plan";
+import { bounds, isWindow } from "./objects";
+import { inspectPaper } from "./scan";
+import { useReading } from "./use-reading";
+import type { Reading } from "./analysis";
 
 type Props = {
   reimport: boolean;
@@ -42,9 +46,11 @@ export default function Importer(props: Props) {
   const [loaded, setLoaded] = useState<{
     page: number;
     sheet?: Sheet;
+    settings?: Adjustments;
     error?: string;
   }>();
-  const file = props.original.file;
+  const { original, reimport } = props;
+  const file = original.file;
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
@@ -54,7 +60,16 @@ export default function Importer(props: Props) {
     let active = true;
     readSheet(file, page)
       .then((sheet) => {
-        if (active) setLoaded({ page, sheet });
+        if (!active) return;
+        const settings =
+          reimport && page === original.adjust.page
+            ? original.adjust
+            : {
+                ...defaults,
+                page,
+                ...inspectPaper(extract(sheet.image, defaults.crop)),
+              };
+        setLoaded({ page, sheet, settings });
       })
       .catch((err) => {
         if (active)
@@ -66,7 +81,7 @@ export default function Importer(props: Props) {
     return () => {
       active = false;
     };
-  }, [file, page]);
+  }, [file, page, reimport, original]);
   return (
     <dialog
       className="importer"
@@ -107,8 +122,13 @@ export default function Importer(props: Props) {
           <LoaderCircle className="spin" />
           Reading on this device…
         </p>
-      ) : loaded.sheet ? (
-        <Adjust key={page} {...props} page={page} sheet={loaded.sheet} />
+      ) : loaded.sheet && loaded.settings ? (
+        <Adjust
+          key={page}
+          {...props}
+          initial={loaded.settings}
+          sheet={loaded.sheet}
+        />
       ) : (
         <p role="alert" className="loadSheet">
           {loaded.error}
@@ -125,11 +145,9 @@ function Adjust({
   onClose,
   apply,
   sheet,
-  page,
-}: Props & { sheet: Sheet; page: number }) {
-  const [settings, set] = useState<Adjustments>(
-    page === original.adjust.page ? original.adjust : { ...defaults, page },
-  );
+  initial,
+}: Props & { sheet: Sheet; initial: Adjustments }) {
+  const [settings, set] = useState(initial);
   const [width, setWidth] = useState(String(initialWidth));
   const [known, setKnown] = useState("3");
   const [tool, choose] = useState<"preview" | "crop" | "measure">("preview");
@@ -147,6 +165,8 @@ function Adjust({
     thickness,
     objects,
     join,
+    repair,
+    automatic,
   } = settings;
   const drawing = useMemo(
     () => prepare(sheet.image, rotation, tilt, inverted),
@@ -155,11 +175,59 @@ function Adjust({
   const data = useMemo(() => extract(drawing, crop), [drawing, crop]);
   const invalid = +width < 1 || +width > 80 || !Number.isFinite(+width);
   const size = invalid ? initialWidth : +width;
-  const plan = useMemo(() => {
-    const raw = detect(data, threshold, thickness);
-    const walls = join ? joinFaces(raw, size) : raw;
-    return objects ? recognize(walls, size, threshold) : walls;
-  }, [data, threshold, thickness, objects, size, join]);
+  const request = useMemo(
+    () => ({
+      image: data,
+      metres: size,
+      options: { automatic, threshold, thickness, objects, join, repair },
+    }),
+    [data, size, automatic, threshold, thickness, objects, join, repair],
+  );
+  const [trial, tryCrop] = useState<Adjustments>();
+  const { reading, failed, progress } = useReading(request, (result) => {
+    // A second read uses the full-resolution source, never a scaled-up
+    // preview. Only fit a fresh upload and only before the user changes it.
+    if (
+      tool !== "preview" ||
+      width !== String(initialWidth) ||
+      initial === original.adjust
+    )
+      return true;
+    const fit = result.fit;
+    if (
+      settings === initial &&
+      !result.issue &&
+      fit &&
+      fit[2] * fit[3] < 0.54 &&
+      Math.min(fit[2], fit[3]) > 0.28
+    ) {
+      const next = { ...initial, crop: fit, fitted: true };
+      tryCrop(next);
+      set(next);
+      return false;
+    }
+    // Don't trade a good overview for an uncertain close-up.
+    if (settings === trial && result.issue) {
+      set({ ...initial });
+      return false;
+    }
+    return true;
+  });
+  const plan = reading?.plan;
+  const blank =
+    reading?.issue === "dense" ||
+    reading?.issue === "empty" ||
+    reading?.issue === "unclear";
+  const busy = !reading && !failed;
+  // Inversion is an aid to detection. The original view and tracing fallback
+  // preserve the uploaded colours, in the same coordinate system as the mask.
+  const reference = useMemo(
+    () =>
+      inverted && (blank || !show)
+        ? extract(prepare(sheet.image, rotation, tilt, false), crop)
+        : data,
+    [inverted, blank, show, sheet, rotation, tilt, crop, data],
+  );
   const ratio = data.height / data.width;
   const distorted = ratio > 6 || ratio < 1 / 6 || ratio * size > 120;
   const length = line
@@ -168,7 +236,11 @@ function Adjust({
   const scaled = length > 0 ? +known / length : 0;
   const validScale = scaled >= 1 && scaled <= 80 && Number.isFinite(scaled);
   function patch(update: Partial<Adjustments>) {
-    set((prev) => ({ ...prev, ...update }));
+    set((prev) => ({
+      ...prev,
+      ...update,
+      fitted: update.crop ? false : prev.fitted,
+    }));
   }
   function rotate(delta: number) {
     patch({ rotation: (rotation + delta + 4) % 4, crop: defaults.crop });
@@ -179,7 +251,6 @@ function Adjust({
     setLine(null);
     choose(t === tool ? "preview" : t);
   }
-  const wallCount = plan.pixels.reduce((a, b) => a + b, 0);
   useEffect(() => {
     const c = canvas.current!,
       ctx = c.getContext("2d")!;
@@ -202,12 +273,15 @@ function Adjust({
       ctx.lineWidth = 3;
       ctx.strokeRect(x * w, y * h, s * w, d * h);
     } else {
-      ctx.putImageData(data, 0, 0);
-      if (show && tool === "preview") {
+      ctx.putImageData(tool === "preview" ? reference : data, 0, 0);
+      if (show && !blank && tool === "preview" && plan && reading) {
         ctx.fillStyle = "#ffffff98";
         ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = "#135a4a";
         for (const rect of solids(plan)) ctx.fillRect(...rect);
+        ctx.fillStyle = "#2777c7";
+        for (const [x, y, a, b] of reading.repairs)
+          ctx.fillRect(x - 1, y - 1, a + 2, b + 2);
         for (const o of plan.items ?? []) {
           const r = bounds(o, size / plan.w);
           ctx.fillStyle = "#eeb074bd";
@@ -231,7 +305,19 @@ function Adjust({
         }
       }
     }
-  }, [drawing, crop, tool, data, line, show, plan, size]);
+  }, [
+    drawing,
+    crop,
+    tool,
+    data,
+    line,
+    show,
+    plan,
+    size,
+    reading,
+    blank,
+    reference,
+  ]);
   function point(e: PointerEvent<HTMLCanvasElement>): Point {
     const box = e.currentTarget.getBoundingClientRect();
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -276,7 +362,17 @@ function Adjust({
             </button>
             <button
               onClick={() => {
-                patch({ crop: trim(drawing, threshold) });
+                const fit = reading?.fit;
+                patch({
+                  crop: fit
+                    ? [
+                        crop[0] + crop[2] * fit[0],
+                        crop[1] + crop[3] * fit[1],
+                        crop[2] * fit[2],
+                        crop[3] * fit[3],
+                      ]
+                    : trim(drawing, threshold),
+                });
                 choose("preview");
                 setLine(null);
               }}
@@ -303,7 +399,7 @@ function Adjust({
               <Scaling />
             </button>
           </div>
-          <div className="sheetPaper">
+          <div className="sheetPaper" aria-busy={busy}>
             <canvas
               ref={canvas}
               aria-label="Plan adjustment preview"
@@ -341,11 +437,30 @@ function Adjust({
               "Drag a rectangle around the building. Leave out dimensions and page borders."
             ) : tool === "measure" ? (
               "Drag between two points a known distance apart."
+            ) : !plan ? (
+              failed ? (
+                "Preview unavailable"
+              ) : (
+                "Reading on this device…"
+              )
+            ) : blank ? (
+              "Original drawing · Trace walls in the editor"
             ) : show ? (
               <>
                 <span className="dot walls" />
-                Walls <span className="dot objects" />
-                {plan.items?.length ?? 0} objects{" "}
+                Walls
+                {!!reading?.repairs.length && (
+                  <>
+                    <span className="dot repairs" />
+                    {count(reading.repairs.length, "repair")}
+                  </>
+                )}
+                {!!plan.items?.length && (
+                  <>
+                    <span className="dot objects" />
+                    {count(plan.items.length, "object")}
+                  </>
+                )}
                 <button onClick={() => setShow(false)}>See original</button>
               </>
             ) : (
@@ -354,6 +469,50 @@ function Adjust({
           </div>
         </section>
         <section className="adjustments">
+          <Report
+            reading={reading}
+            failed={failed}
+            progress={progress}
+            settings={settings}
+          />
+          {settings.fitted && (
+            <div className="autoCrop">
+              <span>Margins trimmed</span>
+              <button
+                onClick={() => {
+                  patch({ crop: defaults.crop });
+                  choose("preview");
+                  setLine(null);
+                }}
+              >
+                Full sheet
+              </button>
+            </div>
+          )}
+          <div
+            className="readerMode"
+            role="group"
+            aria-label="Detection method"
+          >
+            <button
+              aria-pressed={automatic}
+              onClick={() => {
+                patch({ automatic: true });
+                setShow(true);
+              }}
+            >
+              Automatic
+            </button>
+            <button
+              aria-pressed={!automatic}
+              onClick={() => {
+                patch({ automatic: false });
+                setShow(true);
+              }}
+            >
+              Manual
+            </button>
+          </div>
           {tool === "measure" ? (
             <>
               <label>
@@ -401,7 +560,7 @@ function Adjust({
               <button
                 type="button"
                 onClick={() => {
-                  const degrees = estimateTilt(data, threshold);
+                  const degrees = inspectPaper(data).tilt;
                   const result = Math.max(
                     -12,
                     Math.min(12, Math.round((tilt + degrees) * 10) / 10),
@@ -434,26 +593,39 @@ function Adjust({
             />
             {alignment && <p role="status">{alignment}</p>}
           </div>
-          <label>
-            Ink threshold <output>{threshold}</output>
-            <input
-              type="range"
-              min="25"
-              max="250"
-              value={threshold}
-              onChange={(e) => patch({ threshold: +e.target.value })}
-            />
-          </label>
-          <label>
-            Minimum wall stroke <output>{thickness} px</output>
-            <input
-              type="range"
-              min="1"
-              max="10"
-              value={thickness}
-              onChange={(e) => patch({ thickness: +e.target.value })}
-            />
-          </label>
+          {!automatic && (
+            <>
+              <label htmlFor="ink">
+                Ink threshold{" "}
+                <span className="scanValue" aria-hidden="true">
+                  {threshold}
+                </span>
+                <input
+                  id="ink"
+                  type="range"
+                  min="25"
+                  max="250"
+                  value={threshold}
+                  onChange={(e) => patch({ threshold: +e.target.value })}
+                />
+              </label>
+              <label htmlFor="stroke">
+                Minimum wall stroke{" "}
+                <span className="scanValue" aria-hidden="true">
+                  {thickness} px
+                </span>
+                <input
+                  id="stroke"
+                  aria-valuetext={thickness + " px"}
+                  type="range"
+                  min="1"
+                  max="10"
+                  value={thickness}
+                  onChange={(e) => patch({ thickness: +e.target.value })}
+                />
+              </label>
+            </>
+          )}
           <label>
             <input
               type="checkbox"
@@ -470,6 +642,16 @@ function Adjust({
             />
             Suggest objects & openings
           </label>
+          {automatic && (
+            <label title="Reconnect aligned strokes separated by up to 14 cm">
+              <input
+                type="checkbox"
+                checked={repair}
+                onChange={(e) => patch({ repair: e.target.checked })}
+              />
+              Repair small gaps
+            </label>
+          )}
           <label title="Fill gaps up to 30 cm between parallel wall faces">
             <input
               type="checkbox"
@@ -478,17 +660,13 @@ function Adjust({
             />
             Join double-line walls
           </label>
-          <p role="status">
-            {invalid
-              ? "Choose a width between 1 and 80 m."
-              : distorted
-                ? "Crop closer to the building. Maximum depth is 120 m and aspect ratio is 6:1."
-                : !wallCount
-                  ? "No walls found. Adjust the threshold or trace the plan after import."
-                  : wallCount > plan.w * plan.h * 0.55
-                    ? "Heavy coverage. Try inverting the image or reducing the threshold."
-                    : "Check the overlay before importing. Thicker strokes filter out furniture and annotations."}
-          </p>
+          {(invalid || distorted) && (
+            <p role="alert">
+              {invalid
+                ? "Choose a width between 1 and 80 m."
+                : "Crop closer to the building. Maximum depth is 120 m and aspect ratio is 6:1."}
+            </p>
+          )}
         </section>
       </div>
       <div className="dialogFoot">
@@ -500,14 +678,114 @@ function Adjust({
         <button onClick={onClose}>Cancel</button>
         <button
           className="primary"
-          disabled={invalid || distorted || tool !== "preview"}
+          disabled={invalid || distorted || !plan || tool !== "preview"}
           onClick={() =>
-            apply(plan, size, { file: original.file, adjust: settings })
+            plan &&
+            apply(
+              blank
+                ? {
+                    ...plan,
+                    source: reference,
+                    pixels: new Uint8Array(plan.w * plan.h),
+                    items: [],
+                  }
+                : plan,
+              size,
+              { file: original.file, adjust: settings },
+            )
           }
         >
-          Import plan <ArrowRight />
+          {blank ? "Trace manually" : "Import plan"} <ArrowRight />
         </button>
       </div>
     </>
+  );
+}
+
+function count(n: number, unit: string) {
+  return n + " " + unit + (n === 1 ? "" : "s");
+}
+
+const issues = {
+  empty:
+    "No wall lines found. Try a closer crop or trace the image in the editor.",
+  dense:
+    "Too many lines for a usable model. Crop one floor or use Manual to filter the lines.",
+  unclear:
+    "No reliable wall pattern found. Crop to one floor or switch to Manual to check the lines.",
+  open: "The outline has gaps. Check the green lines. The floor will use a rectangular base.",
+  uncertain:
+    "The readings disagree. Compare the green walls with the original before importing.",
+};
+function Report({
+  reading,
+  failed,
+  progress,
+  settings,
+}: {
+  reading?: Reading;
+  failed?: boolean;
+  progress?: string;
+  settings: Adjustments;
+}) {
+  const { automatic, tilt, inverted } = settings;
+  const issue = reading?.issue;
+  const warning = !!issue || failed;
+  const items = reading?.plan.items ?? [];
+  const windows = items.filter((o) => isWindow(o.kind)).length;
+  const doors = items.filter((o) => o.kind === "Door").length;
+  const furniture = items.length - doors - windows;
+  const summary = [
+    automatic && reading ? count(reading.passes, "reading") : "Manual trace",
+    tilt ? tilt + "° rotation" : null,
+    inverted ? "inverted background" : null,
+    reading?.repairs.length
+      ? count(reading.repairs.length, "gap") + " repaired"
+      : null,
+    reading?.paired ? count(reading.paired, "wall pair") + " joined" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const detections = [
+    doors ? count(doors, "door") : null,
+    windows ? count(windows, "window") : null,
+    furniture ? count(furniture, "other object") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div
+      className="report"
+      data-warning={!!warning}
+      role="status"
+      aria-atomic="true"
+    >
+      <strong>
+        {warning ? (
+          <CircleAlert />
+        ) : reading ? (
+          <ScanLine />
+        ) : (
+          <LoaderCircle className="spin" />
+        )}
+        {failed
+          ? "Analysis interrupted"
+          : issue
+            ? "Review needed"
+            : reading
+              ? "Floor outline found"
+              : progress}
+      </strong>
+      <p>
+        {failed
+          ? "Change the crop or detection method to retry."
+          : issue
+            ? issues[issue]
+            : reading
+              ? summary
+              : "Checking the drawing on this device."}
+      </p>
+      {reading && !warning && detections && <p>{detections}</p>}
+    </div>
   );
 }

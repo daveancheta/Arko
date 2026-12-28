@@ -674,7 +674,7 @@
 }
 .sheetLayout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 300px;
   border-block: 1px solid var(--line);
 }
 .sheetPane {
@@ -733,17 +733,88 @@
 .sheetHint button {
   text-decoration: underline;
 }
+.dot.repairs {
+  margin-left: 10px;
+  background: #2777c7;
+}
 .adjustments {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 25px;
+  gap: 15px;
+  padding: 22px 24px;
+}
+.report strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.studio .report p {
+  margin-top: 5px;
+  font-size: 12.5px;
+}
+.report[data-warning="true"] strong {
+  color: #954815;
+}
+.autoCrop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-top: -10px;
+  color: var(--muted);
+}
+.studio .autoCrop button {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.readerMode {
+  display: flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.readerMode button {
+  flex: 1;
+  min-height: 30px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.studio .readerMode button[aria-pressed="true"] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 4px #0f2b1d1c;
+}
+@media (min-width: 851px) {
+  .studio .importer:has(.sheetLayout) {
+    display: flex;
+    flex-direction: column;
+  }
+  .sheetLayout {
+    min-height: 0;
+    overflow: auto;
+  }
+  .sheetPane {
+    position: sticky;
+    top: 0;
+    max-height: calc(94dvh - 170px);
+  }
+  .adjustments {
+    align-self: start;
+  }
+  .sheetPaper {
+    min-height: 185px;
+  }
 }
 .adjustments label {
   font-size: 13px;
   flex-wrap: wrap;
   gap: 10px;
 }
+.adjustments .scanValue,
 .adjustments output {
   margin-left: auto;
   color: var(--muted);

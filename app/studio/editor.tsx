@@ -44,11 +44,13 @@ export function Editor({
   const { plan, width, height } = design;
   const { w, h, source } = plan;
   const unit = width / w;
-  const [mode, setMode] = useState<Tool>("Select");
+  const [mode, setMode] = useState<Tool>(() =>
+    source && !plan.pixels.includes(1) ? "Wall" : "Select",
+  );
   const [kind, choose] = useState<Kind>("Sofa");
   const [selected, pick] = useState(-1);
   const [centimetres, thickness] = useState(16);
-  const [reference, opacity] = useState(0.45);
+  const [reference, opacity] = useState(mode === "Wall" ? 0.8 : 0.45);
   const [adjustedSize, changeSize] = useState<number | null>(null);
   const [drag, setDrag] = useState<Item | null>(null);
   const [preview, setPreview] = useState<Rect | null>(null);

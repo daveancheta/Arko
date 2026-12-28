@@ -10,6 +10,9 @@ export type Adjustments = {
   thickness: number;
   objects: boolean;
   join: boolean;
+  repair: boolean;
+  automatic: boolean;
+  fitted?: boolean;
 };
 export type Original = { file: File; adjust: Adjustments };
 export const defaults: Adjustments = {
@@ -21,7 +24,9 @@ export const defaults: Adjustments = {
   threshold: 150,
   thickness: 2,
   objects: true,
-  join: false,
+  join: true,
+  repair: true,
+  automatic: true,
 };
 export type Sheet = { image: HTMLCanvasElement; pages: number };
 function canvas(w: number, h: number) {
@@ -148,64 +153,4 @@ export function trim(image: HTMLCanvasElement, threshold: number): Rect {
   return [l, t, r - l, b - t];
 }
 
-// Long straight edges produce peaks in the row and column histograms when
-// aligned. Score their projections rather than resampling the page at each angle.
-export function estimateTilt(
-  { width: w, height: h, data }: ImageData,
-  threshold: number,
-) {
-  const edges: number[] = [];
-  for (let y = 1; y < h - 1; y++)
-    for (let x = 1; x < w - 1; x++) {
-      const i = 4 * (y * w + x) + 1;
-      if (
-        data[i] < threshold &&
-        (data[i - 4] >= threshold ||
-          data[i + 4] >= threshold ||
-          data[i - 4 * w] >= threshold ||
-          data[i + 4 * w] >= threshold)
-      ) {
-        edges.push(x - w * 0.5, y - h * 0.5);
-      }
-    }
-  if (edges.length < Math.max(w, h)) return 0;
-  const mid = w + h;
-  const rows = new Float32Array(mid * 2 + 2),
-    cols = rows.slice();
-  const stride = 2 * Math.ceil(edges.length / 50000);
-  function score(degrees: number) {
-    const a = (degrees * Math.PI) / 180,
-      c = Math.cos(a),
-      s = Math.sin(a);
-    rows.fill(0);
-    cols.fill(0);
-    for (let i = 0; i < edges.length; i += stride) {
-      const u = edges[i] * c - edges[i + 1] * s + mid;
-      const v = edges[i] * s + edges[i + 1] * c + mid;
-      const col = Math.floor(u),
-        row = Math.floor(v);
-      cols[col] += 1 - (u - col);
-      cols[col + 1] += u - col;
-      rows[row] += 1 - (v - row);
-      rows[row + 1] += v - row;
-    }
-    let total = 0;
-    for (let i = 0; i < rows.length; i++) total += rows[i] ** 2 + cols[i] ** 2;
-    return total;
-  }
-  const base = score(0);
-  let best = 0,
-    highest = base;
-  function test(deg: number) {
-    const value = score(deg);
-    if (value > highest) {
-      best = deg;
-      highest = value;
-    }
-  }
-  for (let i = -12; i <= 12; i += 0.5) test(i);
-  const center = best;
-  for (let i = -4; i <= 4; i++)
-    test(Math.max(-12, Math.min(12, center + i * 0.1)));
-  return highest > base * 1.025 ? Math.round(best * 10) / 10 : 0;
-}
+export { estimateTilt } from "./scan.ts";

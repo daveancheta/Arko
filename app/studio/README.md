@@ -2,15 +2,17 @@
 
 Open `/studio` to edit the sample or upload a drawing. The browser processes the plan locally. The app serves PDF.js from `/plan-worker` and does not send the file to that endpoint. Reloading the tab clears the editing session.
 
-## Getting a good fit
+## Import and review
 
-1. Upload a PNG, JPEG, WebP or PDF up to 25 MB. For a PDF, select one page. Use one floor per import.
-2. Rotate the street side to the bottom. Try **Auto align** for tilted scans, then crop out dimensions and title blocks. For white lines on dark paper, invert the background first.
-3. Enter the real width of the cropped drawing in metres. Alternatively, select **Measure**, drag across a known distance, enter that length, and apply the calculated width.
-4. Review the green wall overlay and amber object estimates. Raise the ink threshold to include lighter lines. Raise the minimum stroke to exclude thin annotations. **Join double-line walls** merges nearby parallel faces up to 30 cm apart. Thin outlines may need a minimum stroke of 1 px.
-5. Import and compare against the original using the reference opacity control. **Adjust import** opens the source again. Re-importing replaces edits and can be undone.
+1. Upload a PNG, JPEG, WebP or PDF up to 25 MB. Select one page for a PDF. Use one floor per import.
+2. **Automatic** checks the background and alignment, then compares traces made at different ink contrasts and stroke widths. It favors connected walls, plausible openings and an enclosed footprint. When a clear plan occupies a small part of the sheet, Arko reads that area again from the original image. **Full sheet** restores the margins.
+3. The preview shows walls in green, repaired gaps in blue and estimated objects and openings in amber. **See original** hides the overlay. Turn off **Repair small gaps**, **Join double-line walls** or **Suggest objects & openings** to compare the results. Automatic object suggestions leave the wall mask intact.
+4. Set **Drawing width** to the width of the visible crop in metres. To calibrate with a known dimension, select **Measure**, drag across that distance, enter its length and apply the calculated width. This changes which gaps qualify as openings. Rotate the street side to the bottom.
+5. **Manual** exposes the ink threshold and minimum stroke. A higher threshold includes lighter ink. A higher minimum stroke excludes thin symbols and notes. Crop out other floors or title blocks if needed. **Import plan** uses the latest completed preview. **Adjust import** reopens the source with your settings. Undo restores previous edits.
 
-Detection works best with straight, horizontal and vertical walls. It uses pixel runs, connected shapes and gaps. Furniture types and opening sizes are estimates. Verify the drawing before using its dimensions. A plan with no clear enclosure gets a rectangular work surface. Gable roofs need a nearly rectangular enclosed outline.
+Analysis runs in a local worker when available. A change to the page, crop, scale or detection settings invalidates the old result. For drawings with no reliable wall pattern, **Trace manually** opens the source in the editor with the Wall tool active.
+
+The reader works best with plan views and mostly horizontal or vertical walls. It can recover straight angled walls attached to the main structure. Curves, perspective photos, dense hatching and unusual symbols may need manual edits. It does not read written dimensions or infer a guaranteed building scale. A plan without a clear enclosure gets a rectangular work surface. Gable roofs need a nearly rectangular enclosed outline.
 
 ## Navigation and export
 
@@ -21,4 +23,4 @@ Detection works best with straight, horizontal and vertical walls. It uses pixel
 
 ## Verification
 
-Run `npm test` with a Node version that can execute TypeScript directly, followed by `npm run lint` and `npm run build`. The geometry suite covers wall extraction, scan alignment, scale-based gap filling, opening placement, footprint filling and camera placement.
+Run `npm test` with a Node version that can execute TypeScript directly, followed by `npm run lint` and `npm run build`. The geometry and analysis suites compare wall masks with known layouts, exercise scan alignment, repairs, furniture and openings, and check footprint filling and camera placement.
