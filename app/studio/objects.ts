@@ -151,7 +151,6 @@ export function furnished(p: Plan): Plan {
       item("Nightstand", 115, 24),
       item("Wardrobe", 52, 165, 2),
       item("Plant", 128, 160),
-      item("Bench", 73, 100, 0, 0.88),
       item("Dresser", 134, 48, 1),
       // Keep the wet fixtures together and leave the doorway clear.
       item("Bath", 40, 201),
