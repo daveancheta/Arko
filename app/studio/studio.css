@@ -102,7 +102,7 @@
 }
 .projectName svg,
 .objectSelect svg:last-child,
-.environment label svg:last-of-type {
+.environment > label svg:last-of-type {
   width: 15px;
 }
 .studio .brand:after {
@@ -159,7 +159,7 @@
 .adjustments label,
 .environment,
 .viewBar,
-.environment label,
+.environment > label,
 .loadSheet,
 .loading {
   display: flex;
@@ -410,6 +410,7 @@
 /* Scene */
 .scene {
   position: relative;
+  container-type: size;
   isolation: isolate;
   overflow: hidden;
   background: #e8eee8;
@@ -473,8 +474,9 @@
   left: var(--space);
   padding: 4px;
   gap: 0;
+  z-index: 1;
 }
-.environment label {
+.environment > label {
   position: relative;
   min-height: 34px;
   padding: 0 10px;
@@ -486,15 +488,128 @@
   width: 100%;
   opacity: 0;
 }
-.environment label:focus-within {
+.environment > label:focus-within {
   outline: 2px solid #348d76;
 }
-.environment button {
-  width: 36px;
+.studio .lightingTrigger {
+  min-width: 102px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: var(--soft);
 }
-.environment button[aria-pressed="true"] {
-  background: #fae1b8;
-  color: #9a4b10;
+.lightingTrigger svg {
+  color: #995a11;
+}
+.lightingTrigger .lucide-moon {
+  color: #455c8b;
+}
+.studio .lightingTrigger[aria-expanded="true"] {
+  background: #253b32;
+  color: white;
+}
+.lightingTrigger[aria-expanded="true"] svg {
+  color: inherit;
+}
+.lightingPanel {
+  left: -1px;
+  bottom: calc(100% + 10px);
+  width: min(308px, 100cqw - 2 * var(--space));
+  max-height: calc(100cqh - 2 * var(--space) - 54px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 16px 14px;
+  font-size: 13px;
+  scrollbar-width: thin;
+}
+.lightingHead,
+.lightingPresets,
+.lampModes {
+  display: flex;
+  align-items: center;
+}
+.lightingHead {
+  margin-right: -8px;
+}
+.lightingHead strong {
+  margin-right: auto;
+  font-size: 15px;
+}
+.lightingHead button {
+  color: var(--muted);
+}
+.lightingPanel label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin-top: 12px;
+}
+.lightingPanel label span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--accent);
+}
+.lightingPanel input {
+  grid-column: 1 / -1;
+  margin: 0;
+  width: 100%;
+  height: 28px;
+  cursor: pointer;
+}
+.daylightTrack {
+  --sky: linear-gradient(
+    90deg,
+    #34436a,
+    #817d9b 18%,
+    #f7b777 25%,
+    #a8d9ee 36%,
+    #74bde9 50%,
+    #a8d9ee 64%,
+    #f7b777 75%,
+    #817d9b 82%,
+    #34436a
+  );
+  appearance: none;
+  background: transparent;
+}
+.daylightTrack::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 6px;
+  background: var(--sky);
+}
+.daylightTrack::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -5px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 4px #10261855;
+}
+.daylightTrack::-moz-range-track {
+  height: 8px;
+  border-radius: 6px;
+  background: var(--sky);
+}
+.lightingPresets {
+  background: var(--soft);
+  border-radius: 8px;
+}
+.lightingPresets button {
+  flex: 1;
+  font-size: 12px;
+  padding: 0 5px;
+}
+.lampModes {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.lampModes span {
+  margin-right: auto;
+}
+.studio .lightingPanel button[aria-pressed="true"] {
+  background: #253b32;
+  color: white;
 }
 .orbit {
   bottom: var(--space);
@@ -570,13 +685,10 @@
     transform: rotate(1turn);
   }
 }
-@container (max-width:830px) {
+@container (max-width:940px) {
   .modelHint {
     display: none;
   }
-}
-.scene {
-  container-type: inline-size;
 }
 @container (max-width:570px) {
   .viewBar {
@@ -599,6 +711,11 @@
 }
 @container (max-width:410px) {
   .viewBar button svg {
+    display: none;
+  }
+}
+@container (max-width:360px) {
+  .environment > label span {
     display: none;
   }
 }

@@ -11,6 +11,8 @@ import { structure } from "./structure";
 import { buildOpening } from "./joinery";
 import { buildStair, stairFlight, slabThickness, stairVoid } from "./stairs";
 import { levels, type Stack } from "./levels";
+import { bakeLighting } from "./lighting";
+import { roomLighting } from "./lightmap";
 
 export type Roof = "Flat" | "Gable";
 export type Design = Stack & {
@@ -440,11 +442,14 @@ function buildLevel(
         0.138,
         0.185,
         0.12,
-        "lit",
+        "outdoorLit",
       );
     }
     builder.finish("Canopy", porch);
   }
+  const lighting = [
+    roomLighting(house, width, depth, bakeLighting(layout, plan, height)),
+  ];
   const collision = { ...plan, pixels: layout.collision };
   for (const o of edits) {
     if (!opening(o) && o.kind !== "Rug" && o.kind !== "Stairs")
@@ -453,6 +458,7 @@ function buildLevel(
   const start = (near?: { x: number; y: number }) =>
     walkStart(collision, mask, width, [], near);
   return {
+    lighting,
     warnings,
     house,
     doors,
@@ -549,6 +555,7 @@ export function buildHouse(design: Design, palette: Finishes, exterior = true) {
       group.position.y = elevation;
     upper.house.name = "Level " + (i + 1);
     base.house.add(upper.house);
+    base.lighting.push(...upper.lighting);
     base.doors.add(upper.doors);
     release(upper.porch);
     // Keep the top roof separate so interior exports can omit it.

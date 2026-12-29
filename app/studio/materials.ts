@@ -149,6 +149,7 @@ export type Surface =
   | "glass"
   | "cloth"
   | "plain"
+  | "outdoorLit"
   | "lit";
 export class Finishes {
   private maps = new Map<string, T.Texture>();
@@ -211,12 +212,18 @@ export class Finishes {
       transparent: surface === "glass",
       opacity: surface === "glass" ? 0.38 : 1,
       depthWrite: surface !== "glass",
-      emissive: surface === "lit" ? color : 0,
+      emissive: surface === "lit" || surface === "outdoorLit" ? color : 0,
       emissiveIntensity: 1.2,
     });
     m.name = surface;
     this.materials.set(key, m);
     return m;
+  }
+  setLights(interior: number, exterior: number) {
+    for (const m of this.materials.values()) {
+      if (m.name === "lit") m.emissiveIntensity = 1.5 * interior;
+      if (m.name === "outdoorLit") m.emissiveIntensity = 1.5 * exterior;
+    }
   }
   dispose() {
     for (const m of this.materials.values()) m.dispose();

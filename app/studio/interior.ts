@@ -4,38 +4,63 @@ import { type Batch } from "./build";
 import { type Rect } from "./plan";
 import type { Kind } from "./objects";
 import { projectUV, randomSequence, type Surface } from "./materials";
+import { contactArea, spans, wallUVs } from "./occlusion";
+
+// The palette is shared between floors. Only cloned materials own the bake.
+function applyOcclusion(meshes: T.Mesh[], canvas: HTMLCanvasElement) {
+  const ao = new T.CanvasTexture(canvas);
+  ao.channel = 1;
+  for (const mesh of meshes) {
+    const material = (mesh.material as T.MeshStandardMaterial).clone();
+    material.aoMap = ao;
+    mesh.material = material;
+    mesh.userData.ownMaterial = true;
+    if (mesh === meshes[0])
+      material.addEventListener("dispose", () => ao.dispose());
+  }
+}
 
 // The second UV set preserves the plaster grain while shading wall junctions.
 export function wallShadows(house: T.Group, height: number) {
+  const meshes = house.children.filter(
+    (mesh): mesh is T.Mesh =>
+      mesh instanceof T.Mesh &&
+      (mesh.name === "Walls" || mesh.material.name === "wall"),
+  );
+  if (!meshes.length) return;
   const canvas = document.createElement("canvas");
-  canvas.width = 2;
-  canvas.height = 256;
+  const strip = 128;
+  canvas.width = strip * spans.length;
+  canvas.height = 128;
   const ctx = canvas.getContext("2d")!;
-  const gradient = ctx.createLinearGradient(0, 0, 0, 256);
-  gradient.addColorStop(0, "#aaa");
-  gradient.addColorStop(0.08, "#efefef");
-  gradient.addColorStop(0.28, "white");
-  gradient.addColorStop(0.75, "white");
-  gradient.addColorStop(0.95, "#ddd");
-  gradient.addColorStop(1, "#777");
+  const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  gradient.addColorStop(0, "#424242");
+  gradient.addColorStop(0.05, "#9d9d9d");
+  gradient.addColorStop(0.22, "#e0e0e0");
+  gradient.addColorStop(0.49, "white");
+  gradient.addColorStop(0.8, "#e9e9e9");
+  gradient.addColorStop(0.94, "#999999");
+  gradient.addColorStop(1, "#515151");
   ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 2, 256);
-  for (const mesh of house.children) {
-    if (!(mesh instanceof T.Mesh)) continue;
-    if (mesh.name !== "Walls" && mesh.material.name !== "wall") continue;
-    const { position, normal } = mesh.geometry.attributes;
-    const uv = new Float32Array(position.count * 2);
-    for (let i = 0; i < position.count; i++)
-      uv[i * 2 + 1] =
-        Math.abs(normal.getY(i)) > 0.5 ? 0.5 : position.getY(i) / height;
-    mesh.geometry.setAttribute("uv1", new T.BufferAttribute(uv, 2));
-    const ao = new T.CanvasTexture(canvas);
-    ao.channel = 1;
-    mesh.material = mesh.material.clone();
-    mesh.material.aoMap = ao;
-    mesh.material.addEventListener("dispose", () => ao.dispose());
-    mesh.userData.ownMaterial = true;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const [i, span] of spans.entries()) {
+    for (const sign of [1, -1]) {
+      const edge = (i + (sign < 0 ? 1 : 0)) * strip;
+      const size = strip * Math.min(0.5, 0.55 / span);
+      const shade = ctx.createLinearGradient(edge, 0, edge + sign * size, 0);
+      shade.addColorStop(0, "#000000a0");
+      shade.addColorStop(0.2, "#00000052");
+      shade.addColorStop(0.55, "#00000024");
+      shade.addColorStop(1, "#00000000");
+      ctx.fillStyle = shade;
+      ctx.fillRect(edge, 0, sign * strip / 2, canvas.height);
+    }
   }
+  for (const mesh of meshes) {
+    const uv = wallUVs(mesh.geometry, height, mesh.name === "Walls");
+    mesh.geometry.setAttribute("uv1", new T.BufferAttribute(uv, 2));
+  }
+  applyOcclusion(meshes, canvas);
 }
 
 // Bake short contact shadows in plan space. Unlike a screen effect they also
@@ -48,54 +73,87 @@ export function contactShadows(
   walls: Rect[],
   objects: Rect[],
 ) {
-  const scale = 960 / Math.max(width, depth);
+  const meshes = house.children.filter(
+    (mesh): mesh is T.Mesh =>
+      mesh instanceof T.Mesh && (mesh.name === "Slab" || mesh.name === "Rug"),
+  );
+  if (!meshes.length) return;
+  const bounds = new T.Box3();
+  for (const { geometry } of meshes) {
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    bounds.union(geometry.boundingBox!);
+  }
+  const area = contactArea(
+    [
+      (bounds.min.x + width / 2) / unit,
+      (bounds.min.z + depth / 2) / unit,
+      (bounds.max.x - bounds.min.x) / unit,
+      (bounds.max.z - bounds.min.z) / unit,
+    ],
+    [...walls, ...objects],
+    unit,
+  );
+  if (!area) return;
+  const { scale } = area;
+  const X = (x: number) => (x + width / 2 - area.x) * scale;
+  const Z = (z: number) => (z + depth / 2 - area.z) * scale;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(depth * scale);
+  canvas.width = area.width;
+  canvas.height = area.depth;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  function shade(rects: Rect[], blur: number, color: string, inset: number) {
-    ctx.beginPath();
-    for (const [x, y, w, h] of rects) {
-      const dx = Math.min(inset, w * 0.15),
-        dy = Math.min(inset, h * 0.15);
-      ctx.rect(
-        (x + dx) * unit * scale,
-        (y + dy) * unit * scale,
-        (w - 2 * dx) * unit * scale,
-        (h - 2 * dy) * unit * scale,
-      );
-    }
+  function shade(path: Path2D, blur: number, color: string) {
     ctx.filter = "blur(" + Math.max(0.5, blur * scale) + "px)";
     ctx.fillStyle = color;
-    ctx.fill();
+    ctx.fill(path);
   }
-  shade(walls, 0.23, "#000000d0", 0);
-  shade(walls, 0.055, "#000000c0", 0);
-  shade(objects, 0.11, "#00000086", 0.04 / unit);
-  const ao = new T.CanvasTexture(canvas);
-  ao.channel = 1;
-  let attached = false;
+  const standing = new Path2D();
+  for (const [x, z, w, d] of walls)
+    standing.rect(
+      (x * unit - area.x) * scale,
+      (z * unit - area.z) * scale,
+      w * unit * scale,
+      d * unit * scale,
+    );
+  shade(standing, 0.2, "#000000a0");
+  shade(standing, 0.046, "#00000093");
+
+  // Project the downward faces of the batched furniture. A tabletop blocks
+  // diffuse light broadly but only the feet make close contact with the rug.
+  const furniture = new Path2D(),
+    feet = new Path2D();
   for (const mesh of house.children) {
-    if (!(mesh instanceof T.Mesh) || !["Slab", "Rug"].includes(mesh.name))
+    if (
+      !(mesh instanceof T.Mesh) ||
+      ["Walls", "Slab", "Rug", "Frames", "Baseboards"].includes(mesh.name)
+    )
       continue;
-    const geometry = mesh.geometry;
+    const { position: p, normal: n } = mesh.geometry.attributes;
+    for (let i = 0; i < p.count; i += 3) {
+      if (n.getY(i) > -0.25) continue;
+      const y = Math.max(p.getY(i), p.getY(i + 1), p.getY(i + 2));
+      if (y > 0.95) continue;
+      const path = y < 0.07 ? feet : furniture;
+      path.moveTo(X(p.getX(i)), Z(p.getZ(i)));
+      path.lineTo(X(p.getX(i + 1)), Z(p.getZ(i + 1)));
+      path.lineTo(X(p.getX(i + 2)), Z(p.getZ(i + 2)));
+      path.closePath();
+    }
+  }
+  furniture.addPath(feet);
+  shade(furniture, 0.15, "#00000080");
+  shade(feet, 0.032, "#000000c4");
+  for (const { geometry } of meshes) {
     const p = geometry.getAttribute("position");
     const uv = new Float32Array(p.count * 2);
     for (let i = 0; i < p.count; i++) {
-      uv[2 * i] = p.getX(i) / width + 0.5;
-      uv[2 * i + 1] = 0.5 - p.getZ(i) / depth;
+      uv[2 * i] = X(p.getX(i)) / canvas.width;
+      uv[2 * i + 1] = 1 - Z(p.getZ(i)) / canvas.height;
     }
     geometry.setAttribute("uv1", new T.BufferAttribute(uv, 2));
-    mesh.material = mesh.material.clone();
-    mesh.material.aoMap = ao;
-    mesh.userData.ownMaterial = true;
-    if (!attached) {
-      mesh.material.addEventListener("dispose", () => ao.dispose());
-      attached = true;
-    }
   }
+  applyOcclusion(meshes, canvas);
 }
 
 // Fine detailing is generated in each object's local frame so it follows edits.

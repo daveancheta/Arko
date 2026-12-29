@@ -13,7 +13,8 @@ import {
   Minus,
   Plus,
   Sun,
-  Sunset,
+  Moon,
+  X,
   ChevronDown,
   ArrowUp,
   ArrowDown,
@@ -22,6 +23,7 @@ import {
   Scan,
 } from "lucide-react";
 import type { Design } from "./build";
+import { defaultLighting } from "./lighting";
 import {
   createScene,
   type Options,
@@ -40,6 +42,156 @@ type Props = {
   expand: () => void;
 };
 
+const presets = [
+  ["Morning", 8],
+  ["Noon", 12],
+  ["Evening", 17],
+  ["Night", 20],
+] as const;
+
+function clock(time: number) {
+  const hours = Math.floor(time) % 12 || 12;
+  const minutes = String(Math.round((time % 1) * 60)).padStart(2, "0");
+  return `${hours}:${minutes} ${time < 12 ? "AM" : "PM"}`;
+}
+
+function Lighting({ options, set }: Pick<Props, "options" | "set">) {
+  const { time, rotation, exposure, lamps } = options;
+  const [open, setOpen] = useState(false);
+  const controls = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const ev = `${exposure > 0 ? "+" : ""}${exposure.toFixed(1)} EV`;
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: Event) {
+      if (!controls.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      close();
+    }
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={controls}>
+      <button
+        className="lightingTrigger"
+        aria-label="Lighting"
+        aria-describedby="lighting-time"
+        aria-expanded={open}
+        aria-controls={open ? "lighting-panel" : undefined}
+        title="Lighting"
+        onClick={() => setOpen(!open)}
+      >
+        {time >= 6 && time < 18 ? <Sun /> : <Moon />}
+        <span id="lighting-time">{clock(time)}</span>
+      </button>
+      {open && (
+        <div
+          id="lighting-panel"
+          className="lightingPanel floating"
+          role="group"
+          aria-label="Lighting settings"
+        >
+          <div className="lightingHead">
+            <strong>Lighting</strong>
+            <button onClick={() => set({ ...options, ...defaultLighting })}>
+              Reset
+            </button>
+            <button aria-label="Close lighting" onClick={close}>
+              <X />
+            </button>
+          </div>
+          <label>
+            Time of day
+            <span aria-hidden="true">{clock(time)}</span>
+            <input
+              className="daylightTrack"
+              type="range"
+              min={0}
+              max={23.75}
+              step={0.25}
+              value={time}
+              aria-valuetext={clock(time)}
+              onChange={(e) =>
+                set({ ...options, time: e.target.valueAsNumber })
+              }
+            />
+          </label>
+          <div className="lightingPresets">
+            {presets.map(([name, hour]) => (
+              <button
+                key={name}
+                title={clock(hour)}
+                aria-pressed={time === hour}
+                onClick={() => set({ ...options, time: hour })}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <label>
+            Sun direction
+            <span aria-hidden="true">{rotation}°</span>
+            <input
+              type="range"
+              min={-180}
+              max={180}
+              value={rotation}
+              aria-valuetext={`${rotation} degrees`}
+              onChange={(e) =>
+                set({ ...options, rotation: e.target.valueAsNumber })
+              }
+            />
+          </label>
+          <label>
+            Exposure
+            <span aria-hidden="true">{ev}</span>
+            <input
+              type="range"
+              min={-1.5}
+              max={1.5}
+              step={0.1}
+              value={exposure}
+              aria-valuetext={ev}
+              onChange={(e) =>
+                set({ ...options, exposure: e.target.valueAsNumber })
+              }
+            />
+          </label>
+          <div className="lampModes" role="group" aria-label="Interior lamps">
+            <span>Interior lamps</span>
+            {(["auto", "on", "off"] as const).map((mode) => (
+              <button
+                key={mode}
+                aria-pressed={lamps === mode}
+                onClick={() => set({ ...options, lamps: mode })}
+              >
+                {mode[0].toUpperCase() + mode.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Viewer({
   design,
   options,
@@ -52,7 +204,7 @@ export default function Viewer({
   const host = useRef<HTMLDivElement>(null);
   const [message, status] = useState("");
   const [basic, setBasic] = useState(false);
-  const { view, setting, evening } = options;
+  const { view, setting } = options;
   const walking = view === "Walk";
   useEffect(() => {
     const scene = createScene(host.current!, onMarker);
@@ -131,7 +283,7 @@ export default function Viewer({
           ) : (
             <Trees />
           )}
-          {setting}
+          <span>{setting}</span>
           <ChevronDown />
           <select
             aria-label="Background"
@@ -145,16 +297,7 @@ export default function Viewer({
             <option>Studio</option>
           </select>
         </label>
-        {setting !== "Studio" && (
-          <button
-            aria-pressed={evening}
-            aria-label="Sunset lighting"
-            title={evening ? "Use daylight" : "Use sunset light"}
-            onClick={() => set({ ...options, evening: !evening })}
-          >
-            {evening ? <Sunset /> : <Sun />}
-          </button>
-        )}
+        <Lighting options={options} set={set} />
       </div>
       <div className="orbit floating">
         {!walking && (

@@ -6,9 +6,10 @@ import { buildHouse, release, type House, type Design } from "./build";
 import { Finishes } from "./materials";
 import { landscape, clearSightLines, type Landscape } from "./garden";
 import type { Position } from "./footprint";
+import { daylight, defaultLighting, type LightSettings } from "./lighting";
 
 export type View = "Exterior" | "Interior" | "Walk";
-export type Options = { view: View; setting: Landscape; evening: boolean };
+export type Options = LightSettings & { view: View; setting: Landscape };
 export type FileKind = "OBJ" | "GLB" | "PNG";
 export type Marker = Position & { heading: number };
 export type Move = "forward" | "left" | "right" | "back";
@@ -20,6 +21,7 @@ function dome() {
       horizon: { value: new T.Color() },
       zenith: { value: new T.Color() },
       sun: { value: new T.Vector3() },
+      sunlight: { value: 1 },
     },
     vertexShader: `
       varying vec3 v;
@@ -30,6 +32,7 @@ function dome() {
       uniform vec3 horizon;
       uniform vec3 zenith;
       uniform vec3 sun;
+      uniform float sunlight;
       float hash(vec2 p){
         vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
         q+=dot(q,q.yzx+33.33);
@@ -44,13 +47,14 @@ function dome() {
         vec3 n=normalize(v);
         float amount=pow(min(1.,max(n.y,0.)*2.),0.55);
         float light=max(0.,dot(n,sun));
-        gl_FragColor=vec4(mix(horizon,zenith,amount)+vec3(1.,.78,.46)*(.29*pow(light,9.)+pow(light,340.)),1.);
+        gl_FragColor=vec4(mix(horizon,zenith,amount)+sunlight*vec3(1.,.78,.46)*(.29*pow(light,9.)+pow(light,340.)),1.);
         if(n.y>.008){
            vec2 st=n.xz/max(.01,n.y)*1.12;
            float density=noise(st)*.52+noise(st*2.16)*.24+noise(st*4.8)*.17+noise(st*10.7)*.07;
            float clouds=smoothstep(.51,.72,density)*smoothstep(.01,.17,n.y);
            gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,clouds*.82);
         }
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
@@ -96,7 +100,6 @@ export function createScene(
   let reflections: T.WebGLRenderTarget | undefined;
   if (renderer instanceof T.WebGLRenderer) {
     renderer.toneMapping = T.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.12;
     const environment = new RoomEnvironment();
     const generator = new T.PMREMGenerator(renderer);
     reflections = generator.fromScene(environment, 0.03);
@@ -119,14 +122,16 @@ export function createScene(
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.015;
   sun.shadow.bias = -0.00022;
-  sun.shadow.radius = 2;
+  sun.shadow.radius = 3.5;
   const fill = new T.HemisphereLight();
-  const roomLight = new T.PointLight(0xffe3b2, 0, 8, 2);
   const sconces = [
     new T.PointLight(0xffbf72, 0, 2.65),
     new T.PointLight(0xffbf72, 0, 2.65),
   ];
-  const interiorLight = new T.PointLight(0xffd895, 0, 7);
+  const floorLights = [
+    new T.PointLight(0xffd595, 0, 2.4),
+    new T.PointLight(0xffd595, 0, 2.4),
+  ];
   // A fixed light budget keeps larger furnished plans interactive.
   const pendants = Array.from({ length: 4 }, () => {
     const light = new T.SpotLight(0xffdfa9, 0, 4, 1.05, 0.72);
@@ -138,15 +143,16 @@ export function createScene(
   pendants[0].shadow.camera.near = 0.08;
   pendants[0].shadow.normalBias = 0.006;
   pendants[0].shadow.radius = 3;
-  scene.add(sun, sun.target, fill, roomLight, ...sconces, interiorLight);
+  scene.add(sun, sun.target, fill, ...sconces, ...floorLights);
   let model: House | undefined, design: Design | undefined;
   let view: View = "Exterior",
     setting: Landscape = "Neighborhood",
-    evening = false;
+    lighting = defaultLighting;
   let garden: T.Group | undefined,
     landKey = "";
   let glassProbe: T.WebGLCubeRenderTarget | undefined;
   let reflectionKey = "";
+  let probeTimer: number | undefined;
   let heading = 0,
     pitch = -0.13;
   let frame = 0,
@@ -171,8 +177,6 @@ export function createScene(
         0.28 * span;
       scene.fog.far = scene.fog.near + 45;
     }
-    roomLight.position.copy(camera.position);
-    roomLight.position.y += 0.46;
     renderer.render(scene, camera);
   }
   function tick(time: number) {
@@ -385,7 +389,7 @@ export function createScene(
     controls.update();
     schedule();
   }
-  function atmosphere() {
+  function atmosphere(refreshShadows: boolean) {
     if (!model || !design) return;
     const seeSky = setting !== "Studio" && webgl;
     const { site, hasWalls } = model;
@@ -393,75 +397,83 @@ export function createScene(
       mz = (site.front + site.back) / 2;
     const span = Math.max(site.right - site.left, site.front - site.back, 10);
     const inside = view === "Interior";
-    const warm = evening && seeSky;
+    const light = daylight(lighting);
+    const { day, direct, golden, direction, automatic, lampPower } = light;
+    const skyColors = sky.material.uniforms;
+    const haze = skyColors.horizon.value
+      .set(0x44577c)
+      .lerp(new T.Color(0xd7e9f3), day)
+      .lerp(new T.Color(0xffbc8a), golden);
+    skyColors.zenith.value
+      .set(0x132345)
+      .lerp(new T.Color(0x418acf), day)
+      .lerp(new T.Color(0x616298), golden);
+    skyColors.sun.value.set(...direction);
+    skyColors.sunlight.value = direct;
     sky.visible = seeSky;
-    sky.material.uniforms.horizon.value.set(warm ? 0xffc5a0 : 0xe4f0ef);
-    sky.material.uniforms.zenith.value.set(warm ? 0x565c89 : 0x4289c0);
-    const haze = warm ? 0xf3c19e : 0xe4f0ef;
-    scene.background = new T.Color(seeSky ? haze : 0xefefe9);
+    scene.background = seeSky ? haze : new T.Color(0xefefe9);
     scene.fog = seeSky
       ? new T.Fog(haze, span * 0.65 + 10, span * 1.5 + 52)
       : null;
-    sun.color.set(warm ? 0xffac68 : 0xffefda);
-    sun.intensity = warm ? 2.2 : 2.5;
-    sun.target.position.set(mx, 0, mz);
-    sun.position.set(
-      mx - span * 1.3,
-      span * (warm ? 0.56 : 1.65),
-      mz + span * 0.8,
-    );
-    sky.material.uniforms.sun.value
-      .copy(sun.position)
-      .sub(sun.target.position)
-      .normalize();
-    fill.color.set(warm ? 0xaaa8cb : 0xf6faff);
-    fill.groundColor.set(warm ? 0xc59c84 : 0xe4d5bd);
-    scene.environmentIntensity = warm ? 0.19 : 0.38;
-    fill.intensity = warm ? 0.68 : inside ? 1.28 : 0.96;
-    roomLight.intensity = view === "Walk" ? (warm ? 1.2 : 0.85) : 0;
-    let used = 0;
-    for (const lamp of pendants) lamp.intensity = 0;
-    for (const item of design.plan.items ?? []) {
-      if (item.kind !== "Island" && item.kind !== "Dining table") continue;
-      if (design.height < 2.25 || view === "Exterior") break;
-      const angle = (item.turn * Math.PI) / 2;
-      const spread = (item.span?.[0] ?? 2) * item.scale * 0.26;
-      for (const dx of item.kind === "Island" ? [-spread, spread] : [0]) {
-        if (used === pendants.length) break;
-        const lamp = pendants[used++];
-        const x = item.x * model.unit - model.width / 2 + Math.cos(angle) * dx;
-        const z = item.y * model.unit - model.depth / 2 + Math.sin(angle) * dx;
-        lamp.position.set(x, 1.81, z);
+    // Place the sun relative to the building. At night a faint cool key
+    // replaces the sun, using the same directional shadow map.
+    const night = 1 - Math.min(1, day * 2);
+    sun.color
+      .set(0xfff1da)
+      .lerp(new T.Color(0xffaa62), golden)
+      .lerp(new T.Color(0x92baff), night);
+    sun.intensity = direct * (2.85 - 0.35 * golden) + 0.26 * night;
+    const targetY = model.elevation / 2;
+    sun.target.position.set(mx, targetY, mz);
+    sun.position
+      .set(direction[0], Math.abs(direction[1]), direction[2])
+      .multiplyScalar(span + model.elevation + 5)
+      .add(sun.target.position);
+    fill.color.set(0x91b8f9).lerp(new T.Color(0xe3efff), day);
+    fill.groundColor.set(0x7b87b1).lerp(new T.Color(0xf1dbc4), day);
+    fill.intensity = 0.23 + 0.5 * day - 0.15 * golden;
+    scene.environmentIntensity = 0.06 + 0.15 * day;
+    if (renderer instanceof T.WebGLRenderer) {
+      // Compensate for the roof and for the eye adapting to lower ambient light.
+      const base = view === "Walk" ? 1.24 : inside ? 1.04 - 0.2 * day : 1;
+      renderer.toneMappingExposure =
+        light.exposure * base * (1 + (1 - day) * 0.29);
+    }
+    for (const field of model.lighting) field.update(light);
+    for (const lamp of [...pendants, ...floorLights]) lamp.intensity = 0;
+    let spots = 0,
+      points = 0;
+    for (const source of model.lighting[0].lamps) {
+      const x = source.x - model.width / 2,
+        z = source.z - model.depth / 2;
+      if (source.pendant && spots < pendants.length) {
+        const lamp = pendants[spots++];
+        lamp.position.set(x, source.y, z);
         lamp.target.position.set(x, 0, z);
-        lamp.intensity = view === "Walk" ? 2.8 : 0.85;
+        lamp.intensity = 2.1 * lampPower;
+      } else if (source.kind === "Floor lamp" && points < floorLights.length) {
+        const lamp = floorLights[points++];
+        lamp.position.set(x, source.y, z);
+        lamp.intensity = 0.85 * lampPower;
       }
-      if (used === pendants.length) break;
     }
     for (let i = 0; i < 2; i++) {
-      sconces[i].intensity = warm && site.entry !== null ? 2.7 : 0;
+      sconces[i].intensity = site.entry !== null ? automatic * 1.65 : 0;
       sconces[i].position.set(
         (site.entry ?? 0) + (i === 0 ? -0.92 : 0.92),
         1.5,
         site.front + 0.43,
       );
     }
-    interiorLight.position.set(
-      mx,
-      design.height * 0.76,
-      site.front - Math.min((site.front - site.back) * 0.25, 2.4),
-    );
-    interiorLight.intensity = warm ? 13 : 2.2;
     const pane = palette.get("#9cc2c8", "glass");
-    pane.emissive.set(warm ? 0xffbb66 : 0x21383d);
-    pane.emissiveIntensity = warm ? 0.54 : 0.28;
-    pane.opacity = warm ? 0.45 : 0.32;
-    const range = span * 0.9 + 3;
+    pane.opacity = 0.28;
+    const range = Math.hypot(span * 0.74, model.elevation / 2) + 1.5;
     Object.assign(sun.shadow.camera, {
       left: -range,
       right: range,
       top: range,
       bottom: -range,
-      far: span * 5,
+      far: (span + model.elevation + 5) * 2,
     });
     sun.shadow.camera.updateProjectionMatrix();
     model.covers.visible = !inside;
@@ -481,35 +493,55 @@ export function createScene(
     }
     // The active floor is viewed at local y=0. Keep the ground at grade.
     if (garden) garden.position.y = -model.floorElevation;
+    palette.setLights(lampPower, automatic);
     // Capture the actual sky and planting only when the surroundings change.
     // Keep the building out of its own window reflections.
+    window.clearTimeout(probeTimer);
     if (renderer instanceof T.WebGLRenderer && garden && seeSky && hasWalls) {
-      const key = nextKey + evening + model.floorElevation;
+      const key = [
+        nextKey,
+        lighting.time,
+        lighting.rotation,
+        model.floorElevation,
+      ].join();
       if (key !== reflectionKey) {
-        glassProbe ??= new T.WebGLCubeRenderTarget(128, {
-          type: T.HalfFloatType,
-        });
-        const probe = new T.CubeCamera(0.1, 1200, glassProbe);
-        probe.position.set(mx, 1.65, mz);
-        sky.position.copy(probe.position);
-        const hidden = [
-          model.house,
-          model.doors,
-          model.covers,
-          model.porch,
-          model.context,
-        ];
-        const visibility = hidden.map((part) => part.visible);
-        const obstacles = garden.children.map((part) => part.visible);
-        try {
-          hidden.forEach((part) => (part.visible = false));
-          garden.children.forEach((part) => (part.visible = true));
-          probe.update(renderer, scene);
-          reflectionKey = key;
-        } finally {
-          hidden.forEach((part, i) => (part.visible = visibility[i]));
-          garden.children.forEach((part, i) => (part.visible = obstacles[i]));
-        }
+        const capture = () => {
+          if (
+            disposed ||
+            !garden ||
+            !model ||
+            !(renderer instanceof T.WebGLRenderer)
+          )
+            return;
+          glassProbe ??= new T.WebGLCubeRenderTarget(128, {
+            type: T.HalfFloatType,
+          });
+          const probe = new T.CubeCamera(0.1, 1200, glassProbe);
+          probe.position.set(mx, 1.65, mz);
+          sky.position.copy(probe.position);
+          const hidden = [
+            model.house,
+            model.doors,
+            model.covers,
+            model.porch,
+            model.context,
+          ];
+          const visibility = hidden.map((part) => part.visible);
+          const obstacles = garden.children.map((part) => part.visible);
+          try {
+            hidden.forEach((part) => (part.visible = false));
+            garden.children.forEach((part) => (part.visible = true));
+            probe.update(renderer, scene);
+            reflectionKey = key;
+          } finally {
+            hidden.forEach((part, i) => (part.visible = visibility[i]));
+            garden.children.forEach((part, i) => (part.visible = obstacles[i]));
+          }
+          schedule();
+        };
+        // Rendering six faces on every slider event stalls integrated GPUs.
+        if (glassProbe) probeTimer = window.setTimeout(capture, 180);
+        else capture();
       }
     }
     const env = seeSky && hasWalls ? (glassProbe?.texture ?? null) : null;
@@ -517,9 +549,10 @@ export function createScene(
       pane.envMap = env;
       pane.needsUpdate = true;
     }
-    pane.envMapIntensity = 1.4;
+    pane.envMapIntensity = 1.1;
     pane.metalness = 0.28;
-    shadow();
+    if (refreshShadows) shadow();
+    else schedule();
   }
   function update(next: Design, options: Options) {
     const fresh =
@@ -533,10 +566,16 @@ export function createScene(
       next.others?.length !== design?.others?.length ||
       next.width !== design?.width ||
       options.view !== view;
+    const rebuild = design !== next || adjust;
+    const refreshShadows =
+      rebuild ||
+      options.setting !== setting ||
+      options.time !== lighting.time ||
+      options.rotation !== lighting.rotation;
     view = options.view;
     setting = options.setting;
-    evening = options.evening;
-    if (design !== next || adjust) {
+    lighting = options;
+    if (rebuild) {
       if (model) {
         for (const root of [
           model.house,
@@ -559,9 +598,9 @@ export function createScene(
       );
       design = next;
     }
-    atmosphere();
+    atmosphere(refreshShadows);
     if (adjust) reset();
-    else if (view === "Walk" && model)
+    else if (rebuild && view === "Walk" && model)
       walkTo({
         x: (camera.position.x + model.width * 0.5) / model.unit,
         y: (camera.position.z + model.depth * 0.5) / model.unit,
@@ -651,6 +690,7 @@ export function createScene(
     },
     dispose() {
       disposed = true;
+      window.clearTimeout(probeTimer);
       cancelAnimationFrame(frame);
       resize.disconnect();
       window.removeEventListener("keydown", key);

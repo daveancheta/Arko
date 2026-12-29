@@ -29,6 +29,7 @@ import { levels, focus, resize, emptyPlan, lotGrid, expandLot } from "./levels";
 import { example } from "./plan";
 import { furnished } from "./objects";
 import { Editor } from "./editor";
+import { defaultLighting } from "./lighting";
 import type { Design } from "./build";
 import type { FileKind, Marker, Options, SceneApi } from "./scene";
 import "./studio.css";
@@ -279,7 +280,7 @@ export default function Studio() {
   const [options, setOptions] = useState<Options>({
     view: "Exterior",
     setting: "Woodland",
-    evening: false,
+    ...defaultLighting,
   });
   const api = useRef<SceneApi | null>(null);
   const { plan, width, height, finish, wall, roof } = project;

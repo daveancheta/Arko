@@ -531,7 +531,7 @@ export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
         const x = entry + s * 1.21,
           z = front + 1.7 + i * 2.54;
         batch.block("#303931", x, -0.17, z, 0.095, 0.53, 0.095);
-        batch.block("#ffe7ae", x, 0.36, z, 0.095, 0.12, 0.095, "lit");
+        batch.block("#ffe7ae", x, 0.36, z, 0.095, 0.12, 0.095, "outdoorLit");
         batch.block("#303931", x, 0.48, z, 0.11, 0.027, 0.11);
       }
     }
