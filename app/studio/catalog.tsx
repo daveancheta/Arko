@@ -11,6 +11,7 @@ export const groups: Record<string, Kind[]> = {
     "High window",
     "Glass wall",
     "Timber screen",
+    "Limestone panel",
     "Stairs",
     "Column",
     "Round column",
@@ -62,7 +63,7 @@ export const groups: Record<string, Kind[]> = {
     "Island",
     "Dishwasher",
   ],
-  "Bathroom & laundry": ["Toilet", "Bath", "Shower", "Washer"],
+  "Bathroom & laundry": ["Vanity", "Toilet", "Bath", "Shower", "Washer"],
 };
 function Preview({ kind }: { kind: Kind }) {
   const ref = useRef<HTMLCanvasElement>(null);

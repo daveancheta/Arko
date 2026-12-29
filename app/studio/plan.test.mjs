@@ -7,6 +7,7 @@ import {
   aperture,
   bounds,
   furnished,
+  opening,
   item,
   parts,
   sizes,
@@ -174,6 +175,34 @@ test("minimum stroke filters thin annotation lines", () => {
   assert.equal(solids(detect(image, 145, 1)).length, 2);
   assert.deepEqual(solids(detect(image, 145, 3)), [[10, 19, 80, 4]]);
 });
+test("Garden House keeps dining and kitchen fixtures outside the bathroom", () => {
+  const plan = furnished(example());
+  const inBath = (o) => o.x < 145 && o.y >= 185;
+  const fixtures = plan.items.filter(inBath).map((o) => o.kind);
+  for (const kind of ["Bath", "Shower", "Vanity", "Toilet"])
+    assert.ok(fixtures.includes(kind), kind);
+  for (const kind of ["Dining table", "Chair", "Sink", "Island", "Stove"]) {
+    const items = plan.items.filter((o) => o.kind === kind);
+    assert.ok(items.length && items.every((o) => o.x > 151 && o.y < 161), kind);
+  }
+});
+
+test("Garden House furniture clears the walls and other furniture", () => {
+  const plan = furnished(example());
+  const occupied = plan.pixels.slice();
+  for (const o of plan.items) {
+    if (opening(o) || ["Rug", "Timber screen", "Limestone panel"].includes(o.kind))
+      continue;
+    const [x, y, w, h] = bounds(o, 12 / plan.w);
+    assert.ok(x >= 0 && y >= 0 && x + w <= plan.w && y + h <= plan.h, o.kind);
+    for (let row = y; row < y + h; row++) {
+      const start = row * plan.w + x;
+      assert.ok(!occupied.subarray(start, start + w).includes(1), o.kind);
+      occupied.fill(1, start, start + w);
+    }
+  }
+});
+
 test("sample windows cut every pixel along the perimeter", () => {
   const p = furnished(example());
   for (const o of p.items.filter((o) =>

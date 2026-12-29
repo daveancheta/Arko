@@ -183,7 +183,7 @@ function buildLevel(
             ? "grain"
             : plush || o.kind === "Rug"
               ? "cloth"
-              : "plain";
+              : o.kind === "Limestone panel" ? "stone" : "plain";
       const vehicle = o.kind === "Car" || o.kind === "SUV";
       const g =
         vehicle && c === "#25282c"

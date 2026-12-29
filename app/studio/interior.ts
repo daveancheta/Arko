@@ -187,6 +187,24 @@ export function detail(
     cylinder(ink, 0, 0.52, 0, 0.097, 0.035);
     cylinder(brass, 0, 0.55, 0, 0.022, 0.24);
     cylinder(ivory, 0, 0.72, 0, 0.105, 0.21, 0.14, "lit");
+  } else if (kind === "Vanity" && height >= 2.1) {
+    const radius = Math.min(a * 0.35, 0.46);
+    for (const [r, offset, color] of [
+      [radius, 0.03, brass],
+      [radius - 0.018, 0.047, "#bbcccd"],
+    ] as const) {
+      add(
+        new T.CylinderGeometry(r, r, 0.02, 48)
+          .rotateX(Math.PI / 2)
+          .translate(0, 1.56, -b / 2 + offset),
+        color,
+      );
+    }
+    for (const side of [-1, 1]) {
+      const u = side * a * 0.43;
+      cylinder(brass, u, 1.32, -b / 2 + 0.06, 0.041, 0.06);
+      cylinder(ivory, u, 1.38, -b / 2 + 0.06, 0.038, 0.34, 0.038, "lit");
+    }
   } else if (kind === "Sink") {
     cylinder(ink, 0, 1.125, -b * 0.34, 0.023, 0.115);
     block(ink, 0, 1.21, -b * 0.24, 0.04, 0.035, 0.2);

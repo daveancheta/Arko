@@ -6,6 +6,7 @@ export const sizes = {
   "High window": [1.84, 0.22],
   "Glass wall": [2.38, 0.22],
   "Timber screen": [1.5, 0.15],
+  "Limestone panel": [0.84, 0.14],
   Sofa: [2.3, 0.92],
   Armchair: [0.86, 0.82],
   Bed: [1.65, 2.1],
@@ -20,6 +21,7 @@ export const sizes = {
   Bookshelf: [1, 0.36],
   Counter: [1.8, 0.65],
   Sink: [0.9, 0.65],
+  Vanity: [1.32, 0.54],
   Stove: [0.65, 0.65],
   Fridge: [0.82, 0.74],
   Island: [2, 1],
@@ -143,48 +145,66 @@ export function furnished(p: Plan): Plan {
   return {
     ...p,
     items: [
-      item("Rug", 76, 102),
+      item("Rug", 73, 80),
       item("Bed", 73, 49),
       item("Nightstand", 31, 24),
       item("Nightstand", 115, 24),
       item("Wardrobe", 52, 165, 2),
-      item("Plant", 129, 159),
-      item("Bath", 46, 204),
-      item("Toilet", 21, 258, 3),
-      item("Sink", 117, 277, 2),
-      item("Counter", 190, 19),
-      item("Stove", 231, 18),
-      item("Island", 201, 85, 1),
-      item("Chair", 176, 65, 3),
-      item("Chair", 176, 93, 3),
-      item("Plant", 157, 285, 0, 0.82),
-      item("Fridge", 229, 64, 1, 0.88),
-      item("Shower", 271, 24),
-      item("Toilet", 375, 26, 1),
-      item("Sink", 323, 19),
-      item("Dining table", 325, 127),
-      item("Chair", 279, 116, 3),
-      item("Chair", 370, 116, 1),
-      item("Chair", 279, 140, 3),
-      item("Chair", 370, 140, 1),
-      item("Rug", 327, 222),
-      item("Sofa", 330, 184),
+      item("Plant", 128, 160),
+      item("Bench", 73, 100, 0, 0.88),
+      item("Dresser", 134, 48, 1),
+      // Keep the wet fixtures together and leave the doorway clear.
+      item("Bath", 40, 201),
+      item("Plant", 82, 196, 0, 0.8),
+      item("Shower", 26, 274, 3, 1.14),
+      item("Toilet", 67, 280, 2),
+      item("Vanity", 116, 284, 2),
+      item("Door", 148, 207, 1),
+      // Back run, with a shared 66 cm worktop depth and a 1.23 m aisle.
+      item("Fridge", 166, 20),
+      { ...item("Counter", 195, 18), span: [0.9, 0.66] },
+      { ...item("Stove", 221, 18), span: [0.66, 0.66] },
+      { ...item("Counter", 243, 18), span: [0.66, 0.66] },
+      { ...item("Sink", 269, 18), span: [0.9, 0.66] },
+      { ...item("Dishwasher", 294, 18), span: [0.6, 0.66] },
+      { ...item("Island", 227, 86, 2), span: [2.34, 0.96] },
+      item("Stool", 202, 111),
+      item("Stool", 227, 111),
+      item("Stool", 252, 111),
+      // A reading corner beside the front glazing, clear of the entry route.
+      item("Rug", 193, 260, 0, 0.78),
+      item("Armchair", 175, 255, 3),
+      item("Ottoman", 207, 255, 0, 0.85),
+      item("Floor lamp", 160, 280),
+      item("Plant", 228, 279, 0, 1.18),
+      item("Plant", 374, 26, 0, 1.4),
+      item("Rug", 340, 88, 1, 1.14),
+      item("Dining table", 340, 88, 1),
+      item("Chair", 313, 73, 3),
+      item("Chair", 313, 103, 3),
+      item("Chair", 367, 73, 1),
+      item("Chair", 367, 103, 1),
+      item("Rug", 327, 222, 0, 1.12),
+      item("Sofa", 327, 187),
+      item("Floor lamp", 276, 181),
       item("Coffee table", 327, 223),
-      item("TV console", 347, 284, 2),
+      item("TV console", 346, 284, 2),
       item("Plant", 379, 185),
       item("Armchair", 377, 235, 1),
       item("Door", 281, 296, 0, 1.15),
       item("Door", 148, 106, 1),
-      item("Door", 315, 92),
-      item("Window", 76, 4),
-      item("Window", 4, 111, 1, 1.42),
+      item("Window", 73, 4, 0, 1.25),
+      item("Glass wall", 4, 105, 1, 1.24),
       item("High window", 45, 296),
       item("Timber screen", 116, 299, 0, 1.12),
+      item("Limestone panel", 249, 299),
+      item("Limestone panel", 313, 299),
       item("Timber screen", 363, 299, 0, 1.39),
-      item("Window", 396, 127, 1, 0.91),
-      item("High window", 198, 4),
-      item("Door", 88, 243, 1),
-      item("Window", 396, 220, 1),
+      item("Timber screen", 399, 280, 1, 0.76),
+      item("Glass wall", 396, 88, 1, 1.36),
+      item("Glass wall", 396, 215, 1, 1.04),
+      item("High window", 270, 4, 0, 1.05),
+      item("Window", 347, 4),
       item("Glass wall", 195, 296),
     ],
   };
@@ -637,6 +657,13 @@ export function parts(kind: Kind, height: number) {
           for (const z of [-0.25, 0.25])
             box(dark, x, 0.88, z, 0.31, 0.02, 0.31, true);
       break;
+    case "Limestone panel": {
+      const courses = ["#cbbba4", "#d7cab5", "#d1c2ad", "#dacdb8"];
+      slab("#867967", 0, height);
+      for (let i = 0; i < 8; i++)
+        box(courses[i % 4], 0, (height * i) / 8, 0.5, 1, height / 8 - 0.009, 0.14);
+      break;
+    }
     case "Timber screen":
       for (let j = 0; j < 18; j++)
         box(oak, (j + 0.5) / 18 - 0.5, 0, 0, 0.04, height, 1);
@@ -719,6 +746,15 @@ export function parts(kind: Kind, height: number) {
       slab(white, 0, 0.08);
       box(glass, -0.48, 0.08, 0, 0.03, 1.95, 1);
       box(glass, 0, 0.08, -0.48, 1, 1.95, 0.03);
+      break;
+    case "Vanity":
+      slab(oak, 0.24, 0.49);
+      slab(white, 0.73, 0.045);
+      box(dark, 0, 0.47, 0.501, 0.98, 0.012, 0.01);
+      box(white, 0, 0.775, 0.08, 0.48, 0.12, 0.7, true);
+      box("#cedbd9", 0, 0.895, 0.08, 0.41, 0.005, 0.59, true);
+      box("#b79051", 0, 0.775, -0.35, 0.025, 0.23, 0.06);
+      box("#b79051", 0, 0.985, -0.22, 0.025, 0.025, 0.3);
       break;
     case "Bath":
       slab(white, 0, 0.55);

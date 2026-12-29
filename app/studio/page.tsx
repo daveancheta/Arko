@@ -58,7 +58,7 @@ const sample = (): Project => ({
   title: "Garden House",
   plan: furnished(example()),
   width: 12,
-  height: 2.8,
+  height: 3.05,
   finish: floors["Natural oak"],
   wall: walls.Chalk,
   roof: "Flat",
@@ -171,7 +171,7 @@ export default function Studio() {
   const [tab, showTab] = useState<"plan" | "model">("model");
   const [options, setOptions] = useState<Options>({
     view: "Exterior",
-    setting: "Neighborhood",
+    setting: "Woodland",
     evening: false,
   });
   const api = useRef<SceneApi | null>(null);
@@ -182,6 +182,7 @@ export default function Studio() {
     replace(
       {
         ...sample(),
+        height: 2.8,
         title: "Untitled plan",
         revision: (project.revision ?? 0) + 1,
         plan: emptyPlan(plan),
