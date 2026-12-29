@@ -1017,7 +1017,215 @@
   }
 }
 
-.reviewOptions{display:grid;gap:10px;font-size:13px;min-width:0}
-.reviewOptions details{min-width:0}
-.reviewOptions summary{cursor:pointer;color:var(--accent)}
-.reviewOptions select{width:100%;margin-top:6px;border:1px solid var(--line);border-radius:6px;padding:4px}
+.reviewOptions {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+.reviewOptions details {
+  min-width: 0;
+}
+.reviewOptions summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.reviewOptions select {
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+.studio .levelBar,
+.studio .drawMode,
+.catalogTop {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.studio .newPlan {
+  border: 1px solid var(--line);
+  height: 40px;
+  padding: 0 14px;
+}
+.studio .levelBar {
+  margin-top: 14px;
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 4px 6px 4px 10px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.levelBar select {
+  background: transparent;
+  border: none;
+  min-width: 0;
+  flex: 1;
+  font-weight: 600;
+}
+.studio .levelBar button,
+.studio .editBar button {
+  padding: 0 6px;
+  min-width: 0;
+}
+.studio .levelBar svg,
+.studio .editBar svg {
+  width: 17px;
+  height: 17px;
+}
+.studio .editBar {
+  padding: 8px 0;
+  justify-content: space-between;
+}
+.studio .drawMode {
+  font-size: 12px;
+  justify-content: space-between;
+  color: var(--muted);
+  padding: 5px 0;
+  min-height: 35px;
+}
+.drawMode strong {
+  color: var(--accent);
+}
+.studio .drawMode button {
+  padding: 0 5px;
+  min-height: 25px;
+}
+.studio dialog.catalog {
+  width: min(690px, 94vw);
+  max-width: 94vw;
+  padding: 22px;
+  max-height: 90dvh;
+  margin: auto;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  background: white;
+}
+.catalogTop {
+  justify-content: space-between;
+}
+.studio .catalog input {
+  width: 100%;
+  padding: 12px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.shelves {
+  overflow: auto;
+  max-height: calc(85dvh - 155px);
+  overscroll-behavior: contain;
+}
+.shelves h3 {
+  font-weight: 600;
+  font-size: 14px;
+  margin: 14px 0 8px;
+}
+.shelves section > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
+  gap: 8px;
+}
+.studio .shelves button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 0 12px;
+  background: #f6f7f4;
+  font-size: 13px;
+}
+.studio .shelves button:hover {
+  background: #e5eee7;
+}
+.shelves small {
+  color: var(--muted);
+}
+.shelves canvas {
+  width: 100px;
+  height: 72px;
+}
+@media (max-width: 600px) {
+  .newPlan span {
+    display: none;
+  }
+  .studio .newPlan {
+    height: 36px;
+    padding: 0 8px;
+  }
+  .studio .editBar {
+    gap: 0;
+  }
+}
+
+.studio .editBar {
+  gap: 0;
+}
+.studio .editBar button {
+  flex: 1;
+  flex-direction: column;
+  font-size: 10px;
+  padding: 5px 0;
+  gap: 4px;
+}
+.precision {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 10px;
+}
+.studio .precision input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin-top: 4px;
+  padding: 6px 3px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.panelHeading h1 {
+  margin-right: auto;
+}
+.studio[data-full-plan="true"] > header,
+.studio[data-full-plan="true"] .mobileTabs,
+.studio[data-full-plan="true"] .scene,
+.studio[data-full-plan="true"] .panelHeading .adjust,
+.studio[data-full-plan="true"] .dimensions,
+.studio[data-full-plan="true"] .finishes {
+  display: none;
+}
+.studio[data-full-plan="true"] .workspace {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.studio[data-full-plan="true"] .draft {
+  background: white;
+  padding: 8px 12px;
+}
+.studio[data-full-plan="true"] .paper {
+  flex: 1 0 210px;
+  height: auto;
+  max-height: none;
+}
+.studio[data-full-plan="true"] .editHelp {
+  margin: 6px 0;
+}
+@media (min-width: 850px) {
+  .studio[data-full-plan="true"] .levelBar {
+    position: absolute;
+    top: 5px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 380px;
+    margin: 0;
+  }
+  .studio[data-full-plan="true"] .editBar button {
+    flex-direction: row;
+    font-size: 13px;
+  }
+}

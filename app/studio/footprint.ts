@@ -79,7 +79,30 @@ export function footprint(plan: Plan, metres: number) {
   const closed =
     interior >
     Math.max(w * h * 0.03, (right - left + 1) * (bottom - top + 1) * 0.23);
-  if (!closed) {
+  if (plan.floor) {
+    left = w;
+    top = h;
+    right = bottom = -1;
+    total = 0;
+    for (let i = 0; i < mask.length; i++) {
+      mask[i] = Number(!!(plan.floor[i] || pixels[i]));
+      if (!mask[i]) {
+        total++;
+        continue;
+      }
+      const x = i % w,
+        y = Math.floor(i / w);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    if (right < 0) {
+      left = top = 0;
+      right = w - 1;
+      bottom = h - 1;
+    }
+  } else if (!closed) {
     left = top = 0;
     right = w - 1;
     bottom = h - 1;

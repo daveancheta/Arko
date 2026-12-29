@@ -11,16 +11,13 @@ import {
   dimensions,
   isWindow,
 } from "./objects";
-import { paint, solids, type Plan, type Rect } from "./plan";
+import { paint, solids, type Rect } from "./plan";
 import { footprint, walkStart } from "./footprint";
 
 export type Roof = "Flat" | "Gable";
-export type Design = {
-  plan: Plan;
+import { levels, type Stack } from "./levels";
+export type Design = Stack & {
   width: number;
-  height: number;
-  finish: string;
-  wall: string;
   roof: Roof;
 };
 export type Site = {
@@ -88,7 +85,7 @@ export function release(root: T.Object3D) {
   root.clear();
 }
 
-export function buildHouse(
+function buildLevel(
   { plan, width, height, finish, wall, roof }: Design,
   palette: Finishes,
 ) {
@@ -187,11 +184,23 @@ export function buildHouse(
             : plush || o.kind === "Rug"
               ? "cloth"
               : "plain";
-      const g = round
-        ? new T.CylinderGeometry(0.5, 0.45, 1, 16).scale(a * w, h, b * d)
-        : plush
-          ? new RoundedBoxGeometry(a * w, h, b * d, 2, 0.075)
-          : new T.BoxGeometry(a * w, h, b * d);
+      const vehicle = o.kind === "Car" || o.kind === "SUV";
+      const g =
+        vehicle && c === "#25282c"
+          ? new T.CylinderGeometry(0.325, 0.325, a * w, 24).rotateZ(Math.PI / 2)
+          : vehicle || (o.kind === "Tree" && v > 0) || o.kind === "Hedge"
+            ? new RoundedBoxGeometry(
+                a * w,
+                h,
+                b * d,
+                3,
+                Math.min(a * w, h, b * d) * 0.38,
+              )
+            : round
+              ? new T.CylinderGeometry(0.5, 0.45, 1, 16).scale(a * w, h, b * d)
+              : plush
+                ? new RoundedBoxGeometry(a * w, h, b * d, 2, 0.075)
+                : new T.BoxGeometry(a * w, h, b * d);
       g.translate(u * a, v + h / 2, r * b)
         .rotateY((-o.turn * Math.PI) / 2)
         .translate(x, 0, z);
@@ -413,5 +422,42 @@ export function buildHouse(
     depth,
     hasWalls: !!walls.length,
   };
+}
+export function buildHouse(design: Design, palette: Finishes, exterior = true) {
+  const list = exterior ? levels(design) : [design];
+  // An empty level is a drawing aid, not a full-site slab.
+  while (list.length > 1) {
+    const last = list[list.length - 1].plan;
+    if (
+      last.items?.length ||
+      last.floor?.includes(1) ||
+      last.pixels.includes(1)
+    )
+      break;
+    list.pop();
+  }
+  const base = buildLevel({ ...design, ...list[0] }, palette);
+  let elevation = list[0].height;
+  for (let i = 1; i < list.length; i++) {
+    const upper = buildLevel({ ...design, ...list[i] }, palette);
+    elevation += 0.18;
+    for (const group of [upper.house, upper.doors, upper.covers])
+      group.position.y = elevation;
+    upper.house.name = "Level " + (i + 1);
+    base.house.add(upper.house);
+    base.doors.add(upper.doors);
+    release(upper.porch);
+    // Keep the top roof separate so interior exports can omit it.
+    release(base.covers);
+    base.covers = upper.covers;
+    base.pitched = upper.pitched;
+    base.hasWalls ||= upper.hasWalls;
+    base.site.left = Math.min(base.site.left, upper.site.left);
+    base.site.right = Math.max(base.site.right, upper.site.right);
+    base.site.front = Math.max(base.site.front, upper.site.front);
+    base.site.back = Math.min(base.site.back, upper.site.back);
+    elevation += list[i].height;
+  }
+  return { ...base, elevation };
 }
 export type House = ReturnType<typeof buildHouse>;

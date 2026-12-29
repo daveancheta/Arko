@@ -2,6 +2,14 @@
 
 Open `/studio` to edit Garden House or choose **New blank plan** from the project menu. Draw walls and place objects directly in the editor. Reloading the tab clears the editing session.
 
+## Drawing and storeys
+
+- **New plan** opens a blank workspace. Drag opposite corners with **Room** or draw horizontal and vertical segments with **Wall**. **Snap** rounds points to the nearest 10 cm before conversion to the drawing grid.
+- **Floor** adds rectangular surfaces to the slab. **Cut out** creates an opening such as a stairwell. **Auto** restores the automatic footprint. The wall eraser works independently.
+- **+ Floor** adds a blank storey at the top. The copy button duplicates the selected storey and the trash button removes it. The grey outline shows walls on the floor below. Width is shared across the building. Height, walls, finishes and objects are separate per storey.
+- Use the grid button beside the object selector to browse the library. Select an object and tap the drawing. The coordinate fields measure the centre from the upper left in metres. Width and depth follow the object when rotated.
+- **Exterior** displays and exports the stack. **Interior** and **Walk** isolate the selected floor. Switch floors using the floor selector. Stairs are placed manually.
+
 ## Navigation and export
 
 - **Exterior** includes the roof. **Interior** removes it. Drag to orbit, pinch or scroll to zoom, and use the map icon to look straight down.

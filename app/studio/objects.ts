@@ -30,6 +30,31 @@ export const sizes = {
   Plant: [0.55, 0.55],
   Rug: [2.8, 1.95],
   Stairs: [1, 3.6],
+  Car: [1.85, 4.5],
+  SUV: [1.96, 4.85],
+  "Parking bay": [2.6, 5.2],
+  Column: [0.38, 0.38],
+  "Round column": [0.4, 0.4],
+  Beam: [3, 0.24],
+  Railing: [2, 0.09],
+  Fence: [2, 0.12],
+  Gate: [3.2, 0.13],
+  Tree: [2.6, 2.6],
+  Hedge: [2, 0.65],
+  Bench: [1.6, 0.58],
+  Planter: [1.2, 0.48],
+  Pool: [3, 5],
+  Pergola: [3, 3],
+  "Patio table": [1.1, 1.1],
+  "Floor lamp": [0.45, 0.45],
+  Television: [1.35, 0.3],
+  Ottoman: [0.68, 0.68],
+  Stool: [0.42, 0.42],
+  Dresser: [1.3, 0.5],
+  "Office chair": [0.65, 0.65],
+  Computer: [0.62, 0.38],
+  Oven: [0.6, 0.62],
+  Dishwasher: [0.6, 0.62],
 };
 export type Kind = keyof typeof sizes;
 export type Item = {
@@ -455,6 +480,163 @@ export function parts(kind: Kind, height: number) {
       for (const z of [-0.38, 0.38]) box(dark, x, 0, z, 0.075, h, 0.1);
   };
   switch (kind) {
+    case "Car":
+    case "SUV": {
+      const suv = kind === "SUV",
+        paint = suv ? "#55716f" : "#b7c8d6",
+        body = suv ? 0.96 : 0.79,
+        roof = suv ? 1.66 : 1.4;
+      for (const sign of [-1, 1]) {
+        for (const z of [-0.31, 0.31])
+          box("#25282c", sign * 0.445, 0, z, 0.11, 0.65, 0.145);
+        box("#26333b", sign * 0.47, body, -0.14, 0.06, 0.1, 0.04);
+      }
+      box("#333c42", 0, 0.16, 0, 0.86, 0.22, 0.98);
+      box(paint, 0, 0.31, 0, 0.93, body - 0.31, 1);
+      box(paint, 0, body, -0.32, 0.87, 0.06, 0.29);
+      box("#344653", 0, body, 0.055, 0.82, roof - body, suv ? 0.71 : 0.59);
+      box(paint, 0, roof - 0.06, 0.08, 0.76, 0.1, suv ? 0.55 : 0.36);
+      box(paint, 0, body, 0.045, 0.84, roof - body, 0.028);
+      for (const sign of [-1, 1]) {
+        box("#fff6d9", sign * 0.316, 0.53, -0.495, 0.205, 0.13, 0.02);
+        box("#af4536", sign * 0.316, 0.55, 0.495, 0.23, 0.14, 0.02);
+        box(
+          paint,
+          sign * 0.39,
+          body,
+          0.08,
+          0.04,
+          roof - body,
+          suv ? 0.54 : 0.37,
+        );
+      }
+      box("#293238", 0, 0.34, -0.497, 0.42, 0.17, 0.02);
+      break;
+    }
+    case "Parking bay":
+      for (const s of [-1, 1]) box(white, s * 0.49, 0.004, 0, 0.02, 0.009, 1);
+      box(white, 0, 0.004, -0.495, 1, 0.009, 0.01);
+      box("#8a8f89", 0, 0, -0.38, 0.66, 0.1, 0.025);
+      break;
+    case "Column":
+    case "Round column":
+      box("#c5c4b9", 0, 0, 0, 1, height, 1, kind === "Round column");
+      break;
+    case "Beam":
+      slab(oak, height - 0.22, 0.22);
+      break;
+    case "Railing":
+    case "Fence":
+    case "Gate": {
+      const h = kind === "Railing" ? 1.05 : 1.65;
+      for (let i = 0; i < 15; i++)
+        box(
+          kind === "Fence" ? oak : dark,
+          (i - 7) / 15,
+          0,
+          0,
+          kind === "Fence" ? 0.058 : 0.015,
+          h,
+          0.55,
+        );
+      for (const y of [0.12, h - 0.065]) slab(dark, y, 0.065);
+      break;
+    }
+    case "Tree":
+      box("#73573d", 0, 0, 0, 0.1, 2.15, 0.1, true);
+      for (let i = 0; i < 7; i++)
+        box(
+          ["#527350", "#759465", "#63865c"][i % 3],
+          0.21 * Math.cos(i * 2.4),
+          1.4 + i * 0.16,
+          0.21 * Math.sin(i * 2.4),
+          0.57,
+          1.35,
+          0.57,
+          true,
+        );
+      box("#819966", 0, 2.48, 0, 0.62, 1.04, 0.62, true);
+      break;
+    case "Planter":
+    case "Hedge":
+      if (kind === "Planter") slab("#ba8465", 0, 0.41);
+      for (let i = 0; i < 5; i++)
+        box(
+          i % 2 ? "#63865c" : "#54704c",
+          (i - 2) * 0.18,
+          kind === "Planter" ? 0.39 : 0,
+          0,
+          0.27,
+          kind === "Planter" ? 0.34 : 1.04,
+          0.96,
+          true,
+        );
+      break;
+    case "Bench":
+      legs(0.44);
+      for (let i = -2; i <= 2; i++) box(oak, 0, 0.44, i * 0.19, 1, 0.055, 0.16);
+      for (let i = 0; i < 3; i++)
+        box(oak, 0, 0.51 + i * 0.13, -0.45, 1, 0.11, 0.08);
+      break;
+    case "Pool":
+      slab("#d8d6c8", 0, 0.14);
+      box("#69bac3", 0, 0.14, 0, 0.91, 0.016, 0.945);
+      break;
+    case "Pergola":
+      for (const x of [-0.46, 0.46])
+        for (const z of [-0.46, 0.46]) box(oak, x, 0, z, 0.045, 2.42, 0.045);
+      for (const z of [-0.46, 0.46]) box(oak, 0, 2.42, z, 1, 0.12, 0.045);
+      for (let i = -5; i <= 5; i++) box(oak, i * 0.095, 2.54, 0, 0.03, 0.12, 1);
+      break;
+    case "Patio table":
+    case "Stool": {
+      const h = kind === "Stool" ? 0.63 : 0.73;
+      box(dark, 0, 0, 0, 0.55, 0.035, 0.55, true);
+      box(dark, 0, 0, 0, 0.11, h, 0.11, true);
+      box(oak, 0, h, 0, 1, 0.065, 1, true);
+      break;
+    }
+    case "Floor lamp":
+      box(dark, 0, 0, 0, 0.73, 0.045, 0.73, true);
+      box(dark, 0, 0, 0, 0.06, 1.52, 0.06, true);
+      box("#ffe9bc", 0, 1.34, 0, 1, 0.38, 1, true);
+      break;
+    case "Computer":
+    case "Television": {
+      const pc = kind === "Computer",
+        y = pc ? 0.75 : 0.48;
+      box(dark, 0, y, 0, 0.36, 0.03, 0.7);
+      box(dark, 0, y, 0, 0.07, 0.22, 0.15);
+      box("#202628", 0, y + 0.15, 0, 1, pc ? 0.39 : 0.78, 0.18);
+      box("#3e505c", 0, y + 0.17, 0.096, 0.965, pc ? 0.35 : 0.74, 0.02);
+      break;
+    }
+    case "Ottoman":
+      box(sage, 0, 0, 0, 1, 0.43, 1, true);
+      break;
+    case "Office chair":
+      box(dark, 0, 0.05, 0, 0.78, 0.06, 0.78, true);
+      box(dark, 0, 0.1, 0, 0.12, 0.34, 0.12, true);
+      box(sage, 0, 0.43, 0, 0.94, 0.12, 0.88);
+      box(sage, 0, 0.49, -0.42, 0.87, 0.6, 0.13);
+      break;
+    case "Dresser":
+      slab(oak, 0, 0.85);
+      for (let i = 0; i < 3; i++) {
+        box(linen, 0, 0.05 + 0.26 * i, 0.495, 0.96, 0.245, 0.045);
+        box(dark, 0, 0.16 + 0.26 * i, 0.53, 0.17, 0.025, 0.04);
+      }
+      break;
+    case "Oven":
+    case "Dishwasher":
+      slab("#b6bcbc", 0, 0.88);
+      box(kind === "Oven" ? dark : "#91999d", 0, 0.12, 0.495, 0.91, 0.54, 0.04);
+      box(dark, 0, 0.72, 0.52, 0.77, 0.04, 0.06);
+      if (kind === "Oven")
+        for (const x of [-0.25, 0.25])
+          for (const z of [-0.25, 0.25])
+            box(dark, x, 0.88, z, 0.31, 0.02, 0.31, true);
+      break;
     case "Timber screen":
       for (let j = 0; j < 18; j++)
         box(oak, (j + 0.5) / 18 - 0.5, 0, 0, 0.04, height, 1);

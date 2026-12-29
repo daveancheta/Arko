@@ -1,3 +1,4 @@
+import { drawArea, emptyPlan, levels, focus, resize } from "./levels.ts";
 import { estimateTilt } from "./sheet.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -219,4 +220,38 @@ test("joining narrow parallel faces preserves door openings and the original mas
   assert.equal(walls.pixels[27 * 300 + 100], 0);
   assert.equal(walls.pixels[83 * 300 + 153], 1);
   assert.equal(p.pixels[27 * 300 + 30], 0);
+});
+
+test("manual slabs extend a room and cut a void without mutating its walls", () => {
+  const base = emptyPlan({ w: 400, h: 300 });
+  const room = drawArea(base, 12, [20, 20, 200, 180], "Room", 5);
+  const deck = drawArea(room, 12, [220, 40, 50, 100], "Floor", 5);
+  const cut = drawArea(deck, 12, [80, 80, 50, 50], "Void", 5);
+  const floor = footprint(cut, 12);
+  assert.equal(base.pixels.includes(1), false);
+  assert.equal(cut.pixels[20 * 400 + 20], 1);
+  assert.equal(floor.mask[60 * 400 + 240], 1);
+  assert.equal(floor.mask[100 * 400 + 100], 0);
+  assert.equal(deck.floor[100 * 400 + 100], 1);
+  assert.equal(floor.mask[50 * 400 + 50], 1);
+});
+test("stack order, level finishes and shared scale survive switching floors", () => {
+  const ground = {
+    plan: { ...example(), items: [item("Car", 30, 80)] },
+    height: 3,
+    wall: "sand",
+    finish: "oak",
+  };
+  const roof = {
+    ...ground,
+    plan: emptyPlan(ground.plan),
+    height: 2.7,
+    finish: "stone",
+  };
+  const stack = levels(focus([ground, roof], 1));
+  assert.deepEqual(stack, [ground, roof]);
+  const grown = levels(focus(resize(stack, 2), 0));
+  assert.equal(grown[0].plan.items[0].scale, 2);
+  assert.equal(grown[1].finish, "stone");
+  assert.equal(ground.plan.items[0].scale, 1);
 });

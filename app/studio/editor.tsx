@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   Plus,
+  Square,
+  Grid2x2,
+  Layers,
   Minus,
   Hand,
   MousePointer2,
@@ -15,15 +18,25 @@ import {
   Copy,
   ChevronDown,
 } from "lucide-react";
+import { drawArea } from "./levels";
 import { paint, type Rect, type Plan } from "./plan";
-import { bounds, snap, item, sizes, type Item, type Kind } from "./objects";
+import { Catalog, groups } from "./catalog";
+import {
+  dimensions,
+  bounds,
+  snap,
+  item,
+  type Item,
+  type Kind,
+} from "./objects";
 import { renderPlan } from "./drawing";
 import type { Marker } from "./scene";
 import type { Design } from "./build";
 import type { Position } from "./footprint";
 
 type Point = [number, number];
-type Tool = "Select" | "Wall" | "Erase" | "Add" | "Pan";
+type Tool =
+  "Select" | "Wall" | "Room" | "Floor" | "Void" | "Erase" | "Add" | "Pan";
 type Props = {
   design: Design;
   commit: (plan: Plan) => void;
@@ -45,7 +58,7 @@ export function Editor({
   const { w, h, source } = plan;
   const unit = width / w;
   const [mode, setMode] = useState<Tool>(() =>
-    source && !plan.pixels.includes(1) ? "Wall" : "Select",
+    !plan.pixels.includes(1) && !plan.items?.length ? "Room" : "Select",
   );
   const [kind, choose] = useState<Kind>("Sofa");
   const [selected, pick] = useState(-1);
@@ -60,6 +73,9 @@ export function Editor({
   const canvas = useRef<HTMLCanvasElement>(null);
   const items = plan.items ?? [];
   const current = items[selected];
+  const [grid, setGrid] = useState(true);
+  const area = mode === "Floor" || mode === "Room" || mode === "Void";
+  const below = design.others?.[(design.active ?? 0) - 1]?.plan;
   const erase = mode === "Erase";
   const navigate = !!marker && mode === "Select";
   function tool(m: Tool) {
@@ -99,6 +115,9 @@ export function Editor({
       erase,
       marker,
       reference,
+      grid,
+      mode,
+      below,
     );
   }, [
     plan,
@@ -112,10 +131,17 @@ export function Editor({
     erase,
     marker,
     reference,
+    grid,
+    mode,
+    below,
   ]);
   function point(e: PointerEvent<HTMLCanvasElement>): Point {
     const r = e.currentTarget.getBoundingClientRect();
-    return [
+    const snapGrid = (p: number, limit: number) =>
+      grid && mode !== "Select"
+        ? Math.min(limit - 1, Math.round(Math.round(p * unit * 10) / 10 / unit))
+        : p;
+    const raw: Point = [
       Math.max(
         0,
         Math.min(w - 1, Math.floor(((e.clientX - r.left) * w) / r.width)),
@@ -125,6 +151,7 @@ export function Editor({
         Math.min(h - 1, Math.floor(((e.clientY - r.top) * h) / r.height)),
       ),
     ];
+    return [snapGrid(raw[0], w), snapGrid(raw[1], h)];
   }
   function stroke(e: PointerEvent<HTMLCanvasElement>): Rect {
     const [x, y] = origin.current!,
@@ -133,6 +160,7 @@ export function Editor({
       dy = Math.abs(y - b),
       t = Math.max(1, Math.round(centimetres / 100 / unit)),
       r = Math.floor(t / 2);
+    if (area) return [Math.min(x, a), Math.min(y, b), dx + 1, dy + 1];
     if (erase) return [Math.min(a, x) - r, Math.min(b, y) - r, dx + t, dy + t];
     return dx >= dy
       ? [Math.min(x, a) - r, y - r, dx + t, t]
@@ -192,12 +220,21 @@ export function Editor({
         x: Math.max(0, Math.min(w, current.x + x - a)),
         y: Math.max(0, Math.min(h, current.y + y - b)),
       });
-    } else if (mode === "Wall" || erase) setPreview(stroke(e));
+    } else if (mode === "Wall" || erase || area) setPreview(stroke(e));
   }
   function finish(e: PointerEvent<HTMLCanvasElement>) {
     if (!e.isPrimary || !origin.current) return;
     if (mode === "Select" && drag) update(snap(plan, drag, unit));
-    if (mode === "Wall" || erase) {
+    if (area) {
+      const next = drawArea(
+        plan,
+        width,
+        stroke(e),
+        mode,
+        Math.max(1, Math.round(centimetres / 100 / unit)),
+      );
+      if (next !== plan) commit(next);
+    } else if (mode === "Wall" || erase) {
       const next = { ...plan, pixels: plan.pixels.slice() };
       paint(next, stroke(e), erase);
       commit(next);
@@ -209,17 +246,24 @@ export function Editor({
     setDrag(null);
     setPreview(null);
   }
-  const hint = navigate
-    ? "Tap a room to move the camera."
-    : mode === "Pan"
-      ? "Drag the enlarged plan to pan."
-      : mode === "Add"
-        ? "Tap the plan to place your " + kind.toLowerCase() + "."
-        : mode === "Select"
-          ? "Select or drag furniture on the plan."
-          : erase
-            ? "Drag over a wall to cut an opening."
-            : "Drag to draw a horizontal or vertical wall.";
+  const hint =
+    mode === "Room"
+      ? "Drag opposite corners to draw a room."
+      : mode === "Floor"
+        ? "Drag to add a floor surface."
+        : mode === "Void"
+          ? "Drag to cut a floor opening."
+          : navigate
+            ? "Tap a room to move the camera."
+            : mode === "Pan"
+              ? "Drag the enlarged plan to pan."
+              : mode === "Add"
+                ? "Tap the plan to place your " + kind.toLowerCase() + "."
+                : mode === "Select"
+                  ? "Select or drag furniture on the plan."
+                  : erase
+                    ? "Drag over a wall to cut an opening."
+                    : "Drag to draw a horizontal or vertical wall.";
   return (
     <>
       <div className="editBar">
@@ -227,6 +271,8 @@ export function Editor({
           [
             ["Select", MousePointer2],
             ["Wall", PencilLine],
+            ["Room", Square],
+            ["Floor", Layers],
             ["Erase", Eraser],
             ["Pan", Hand],
           ] as const
@@ -242,9 +288,18 @@ export function Editor({
             }}
           >
             <Icon />
-            {m === "Wall" && m}
+            {m}
           </button>
         ))}
+        <button
+          aria-label="Snap to grid"
+          title="Snap to 10 cm grid"
+          aria-pressed={grid}
+          onClick={() => setGrid(!grid)}
+        >
+          <Grid2x2 />
+          Snap
+        </button>
         <span />
         <button
           title="Undo"
@@ -256,6 +311,7 @@ export function Editor({
           }}
         >
           <Undo2 />
+          Undo
         </button>
         <button
           title="Redo"
@@ -267,7 +323,31 @@ export function Editor({
           }}
         >
           <Redo2 />
+          Redo
         </button>
+      </div>
+      <div className="drawMode">
+        <strong>{mode}</strong>
+        {mode === "Floor" || mode === "Void" ? (
+          <>
+            <button
+              aria-pressed={mode === "Floor"}
+              onClick={() => tool("Floor")}
+            >
+              Add surface
+            </button>
+            <button aria-pressed={mode === "Void"} onClick={() => tool("Void")}>
+              Cut out
+            </button>
+            <button onClick={() => commit({ ...plan, floor: undefined })}>
+              Auto
+            </button>
+          </>
+        ) : (
+          <span>
+            {grid ? "10 cm snap" : "Free"} · {width} × {(h * unit).toFixed(2)} m
+          </span>
+        )}
       </div>
       <div className="paper">
         <canvas
@@ -306,11 +386,18 @@ export function Editor({
         </div>
       </div>
       <p className="editHelp">
-        {mode === "Wall" && preview
-          ? (Math.max(preview[2], preview[3]) * unit).toFixed(2) + " m long"
-          : hint}
+        {area && preview
+          ? (preview[2] * unit).toFixed(2) +
+            " × " +
+            (preview[3] * unit).toFixed(2) +
+            " m · " +
+            (preview[2] * preview[3] * unit * unit).toFixed(2) +
+            " m²"
+          : mode === "Wall" && preview
+            ? (Math.max(preview[2], preview[3]) * unit).toFixed(2) + " m long"
+            : hint}
       </p>
-      {(mode === "Wall" || erase) && (
+      {(mode === "Wall" || mode === "Room" || erase) && (
         <label className="inline">
           {erase ? "Eraser" : "Thickness"}
           <input
@@ -344,6 +431,12 @@ export function Editor({
         </label>
       )}
       <div className="palette">
+        <Catalog
+          select={(k) => {
+            choose(k);
+            tool("Add");
+          }}
+        />
         <label className="objectSelect">
           <Armchair />
           <select
@@ -352,12 +445,17 @@ export function Editor({
             onChange={(e) => {
               const k = e.target.value as Kind;
               choose(k);
-              if (current) update({ ...current, kind: k, scale: 1 });
+              if (current)
+                update({ ...current, kind: k, scale: 1, span: undefined });
               else tool("Add");
             }}
           >
-            {Object.keys(sizes).map((k) => (
-              <option key={k}>{k}</option>
+            {Object.entries(groups).map(([label, values]) => (
+              <optgroup label={label} key={label}>
+                {values.map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <ChevronDown />
@@ -437,6 +535,64 @@ export function Editor({
           </button>
         )}
       </div>
+      {current && (
+        <div className="precision">
+          {["Width", "Depth", "X", "Y"].map((name, i) => {
+            const [a, b] = dimensions(current);
+            const value = +[a, b, current.x * unit, current.y * unit][
+              i
+            ].toFixed(3);
+            const limit =
+              i === 2 ? width : i === 3 ? h * unit : Math.max(width, h * unit);
+            return (
+              <label key={name}>
+                {name} (m)
+                <input
+                  type="number"
+                  aria-label={"Object " + name}
+                  key={selected + "-" + value}
+                  defaultValue={value}
+                  min={i < 2 ? 0.05 : 0}
+                  max={limit}
+                  step="any"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") {
+                      e.currentTarget.value = String(value);
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={(e) => {
+                    const n = e.currentTarget.valueAsNumber;
+                    if (
+                      !Number.isFinite(n) ||
+                      !e.currentTarget.validity.valid
+                    ) {
+                      e.currentTarget.value = String(value);
+                      return;
+                    }
+                    if (n === value) return;
+                    if (i < 2)
+                      update({
+                        ...current,
+                        scale: 1,
+                        span: i === 0 ? [n, b] : [a, n],
+                      });
+                    else
+                      update(
+                        snap(
+                          plan,
+                          { ...current, [i === 2 ? "x" : "y"]: n / unit },
+                          unit,
+                        ),
+                      );
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

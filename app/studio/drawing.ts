@@ -2,7 +2,7 @@ import { type Plan, type Rect, solids } from "./plan";
 import { type Item, parts, opening, dimensions } from "./objects";
 import type { Marker } from "./scene";
 
-function symbol(
+export function symbol(
   ctx: CanvasRenderingContext2D,
   o: Item,
   unit: number,
@@ -87,6 +87,9 @@ export function renderPlan(
   erase: boolean,
   marker: Marker | null,
   reference: number,
+  grid = false,
+  mode = "",
+  below?: Plan,
 ) {
   const { w, h, source } = plan;
   const ctx = canvas.getContext("2d")!;
@@ -102,6 +105,26 @@ export function renderPlan(
     ctx.drawImage(img, 0, 0);
     ctx.globalAlpha = 1;
   }
+  if (plan.floor) {
+    ctx.fillStyle = "#eadac4";
+    for (const box of solids({ ...plan, pixels: plan.floor }))
+      ctx.fillRect(...box);
+  }
+  if (grid) {
+    const step = Math.max(0.1 / unit, 2);
+    for (let i = 0; i * step < w; i++) {
+      ctx.fillStyle = i % 10 ? "#395e5110" : "#395e5130";
+      ctx.fillRect(i * step, 0, 0.45, h);
+    }
+    for (let i = 0; i * step < h; i++) {
+      ctx.fillStyle = i % 10 ? "#395e5110" : "#395e5130";
+      ctx.fillRect(0, i * step, w, 0.45);
+    }
+  }
+  if (below) {
+    ctx.fillStyle = "#446d6340";
+    for (const box of solids(below)) ctx.fillRect(...box);
+  }
   ctx.fillStyle = source ? "#2b594c" : "#2c3733";
   for (const r of solids(plan)) ctx.fillRect(...r);
   const items = plan.items ?? [];
@@ -114,7 +137,12 @@ export function renderPlan(
     });
   }
   if (preview) {
-    ctx.fillStyle = erase ? "#d36f5dcc" : "#548c76";
+    ctx.fillStyle =
+      erase || mode === "Void"
+        ? "#d36f5dcc"
+        : mode === "Wall"
+          ? "#548c76"
+          : "#548c7660";
     ctx.fillRect(...preview);
   }
   if (marker) {

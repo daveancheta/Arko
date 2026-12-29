@@ -6,6 +6,9 @@ import Link from "next/link";
 import Image from "next/image";
 import {
   ArrowDownToLine,
+  Plus,
+  Copy,
+  Trash2,
   FileBox,
   Box,
   Camera,
@@ -18,8 +21,11 @@ import {
   MoveHorizontal,
   MoveVertical,
   PanelLeft,
+  Maximize,
+  Minimize,
   House,
 } from "lucide-react";
+import { levels, focus, resize, emptyPlan } from "./levels";
 import { example } from "./plan";
 import { furnished } from "./objects";
 import { Editor } from "./editor";
@@ -36,7 +42,7 @@ const Viewer = dynamic(() => import("./viewer"), {
     </div>
   ),
 });
-type Project = Design & { title: string };
+type Project = Design & { title: string; revision?: number };
 const floors = {
   "Natural oak": "#e0b988",
   Concrete: "#c4c0b6",
@@ -140,6 +146,20 @@ export default function Studio() {
   const [exporting, busy] = useState(false);
   const [marker, mark] = useState<Marker | null>(null);
   const [expanded, expand] = useState(false);
+  const draft = useRef<HTMLElement>(null);
+  const [fullPlan, setFullPlan] = useState(false);
+  function closePlan() {
+    setFullPlan(false);
+    if (document.fullscreenElement === draft.current && draft.current)
+      void document.exitFullscreen();
+  }
+  function togglePlan() {
+    if (fullPlan) return closePlan();
+    showTab("plan");
+    setFullPlan(true);
+    // Keep the viewport layout when native fullscreen is unavailable.
+    void draft.current?.requestFullscreen?.().catch(() => {});
+  }
   const [tab, showTab] = useState<"plan" | "model">("model");
   const [options, setOptions] = useState<Options>({
     view: "Exterior",
@@ -148,6 +168,24 @@ export default function Studio() {
   });
   const api = useRef<SceneApi | null>(null);
   const { plan, width, height, finish, wall, roof } = project;
+  const list = levels(project),
+    active = project.active ?? 0;
+  function newPlan() {
+    replace(
+      {
+        ...sample(),
+        title: "Untitled plan",
+        revision: (project.revision ?? 0) + 1,
+        plan: emptyPlan(plan),
+      },
+      "Interior",
+    );
+  }
+  function addFloor(copy: boolean) {
+    const next = { ...list[active], plan: copy ? plan : emptyPlan(plan) };
+    commit({ ...project, ...focus([...list, next], list.length) });
+    setOptions({ ...options, view: "Interior" });
+  }
   function commit(next: Project) {
     history((old) => [...old.slice(-24), project]);
     forward([]);
@@ -195,14 +233,28 @@ export default function Studio() {
   }
   useEffect(() => {
     function escape(e: KeyboardEvent) {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]"))
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
         expand(false);
+        closePlan();
+      }
+    }
+    function syncFullscreen() {
+      setFullPlan(document.fullscreenElement === draft.current);
     }
     window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => {
+      window.removeEventListener("keydown", escape);
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+    };
   }, []);
   return (
-    <main className="studio" data-expanded={expanded} data-tab={tab}>
+    <main
+      className="studio"
+      data-expanded={expanded}
+      data-tab={tab}
+      data-full-plan={fullPlan}
+    >
       <header>
         <Link href="/" className="brand">
           <Image src="/arko.svg" alt="" width={34} height={34} />
@@ -215,6 +267,15 @@ export default function Studio() {
         >
           <span>{project.title}</span>
           <ChevronDown />
+        </button>
+        <button
+          className="newPlan"
+          onClick={newPlan}
+          aria-label="New blank plan"
+          title="New blank plan"
+        >
+          <Plus />
+          <span>New plan</span>
         </button>
         <button
           className="primary"
@@ -239,20 +300,86 @@ export default function Studio() {
         </button>
       </div>
       <div className="workspace">
-        <aside className="draft">
+        <aside className="draft" ref={draft}>
           <div className="panelHeading">
             <h1>Floor plan</h1>
             <button className="adjust" onClick={() => showMenu("project")}>
               <Layers />
               {project.title === "Garden House" ? "Sample" : "Project"}
             </button>
+            <button
+              aria-label={fullPlan ? "Exit fullscreen" : "Fullscreen floor plan"}
+              title={fullPlan ? "Exit fullscreen (Esc)" : "Fullscreen floor plan"}
+              onClick={togglePlan}
+            >
+              {fullPlan ? <Minimize /> : <Maximize />}
+              {fullPlan && "Exit fullscreen"}
+            </button>
+          </div>
+          <div className="levelBar">
+            <Layers />
+            <select
+              aria-label="Active floor"
+              value={active}
+              onChange={(e) =>
+                setProject({ ...project, ...focus(list, +e.target.value) })
+              }
+            >
+              {list.map((_, i) => (
+                <option key={i} value={i}>
+                  {i === 0 ? "Ground floor" : "Floor " + (i + 1)}
+                </option>
+              ))}
+            </select>
+            <button
+              title="Add blank floor above the building"
+              aria-label="Add floor"
+              onClick={() => addFloor(false)}
+            >
+              <Plus />
+              Floor
+            </button>
+            <button
+              title="Duplicate this floor at the top"
+              aria-label="Duplicate floor"
+              onClick={() => addFloor(true)}
+            >
+              <Copy />
+            </button>
+            <button
+              title="Remove floor"
+              aria-label="Remove floor"
+              disabled={list.length === 1}
+              onClick={() =>
+                commit({
+                  ...project,
+                  ...focus(
+                    list.filter((_, i) => i !== active),
+                    Math.max(0, active - 1),
+                  ),
+                })
+              }
+            >
+              <Trash2 />
+            </button>
           </div>
           <Editor
-            key={project.title + "-" + plan.w + "-" + plan.h}
+            key={
+              (project.revision ?? 0) +
+              "-" +
+              active +
+              "-" +
+              project.title +
+              "-" +
+              plan.w +
+              "-" +
+              plan.h
+            }
             design={project}
             marker={options.view === "Walk" ? marker : null}
             relocate={(pos) => {
               api.current?.walkTo(pos);
+              if (fullPlan) closePlan();
               showTab("model");
             }}
             commit={(plan) => commit({ ...project, plan })}
@@ -273,13 +400,7 @@ export default function Studio() {
                   commit({
                     ...project,
                     width: n,
-                    plan: {
-                      ...plan,
-                      items: plan.items?.map((o) => ({
-                        ...o,
-                        scale: (o.scale * n) / width,
-                      })),
-                    },
+                    ...focus(resize(list, n / width), active),
                   })
                 }
               />
@@ -367,19 +488,7 @@ export default function Studio() {
             <House />
             Open Garden House sample
           </button>
-          <button
-            onClick={() => {
-              const p = sample();
-              replace(
-                {
-                  ...p,
-                  title: "Untitled plan",
-                  plan: { w: 400, h: 300, pixels: new Uint8Array(120000) },
-                },
-                "Interior",
-              );
-            }}
-          >
+          <button onClick={newPlan}>
             <SquareDashed />
             New blank plan
           </button>
@@ -387,17 +496,13 @@ export default function Studio() {
             onClick={() => {
               commit({
                 ...project,
-                plan: {
-                  ...plan,
-                  items: [],
-                  pixels: new Uint8Array(plan.w * plan.h),
-                },
+                plan: emptyPlan(plan),
               });
               showMenu(null);
             }}
           >
             <Layers />
-            Clear walls and objects
+            Clear current floor
           </button>
           <p>
             Edits stay in this tab until you reload. You can undo changes using
@@ -426,8 +531,10 @@ export default function Studio() {
           ))}
           <p>
             {options.view === "Interior"
-              ? "Interior exports have an open top."
-              : "Model exports include the roof."}{" "}
+              ? "Interior exports include the active floor with an open top."
+              : options.view === "Exterior"
+                ? "Model exports include all floors and the roof."
+                : "Walk exports include the active floor."}{" "}
             Only the image includes the landscape.
           </p>
           {error && <p role="alert">{error}</p>}

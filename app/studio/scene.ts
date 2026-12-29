@@ -324,7 +324,7 @@ export function createScene(
       : model.pitched
         ? Math.min(2.1, depth * 0.19) + 0.22
         : 0.5;
-    const total = design.height + rise;
+    const total = model.elevation + rise;
     controls.target.set(mx, total * 0.48, mz);
     const direction = overhead
       ? new T.Vector3(0, 1, 0.0001)
@@ -442,11 +442,15 @@ export function createScene(
       next.plan.h !== design.plan.h ||
       next.plan.source !== design.plan.source;
     const adjust =
-      fresh || next.width !== design?.width || options.view !== view;
+      fresh ||
+      next.active !== design?.active ||
+      next.others?.length !== design?.others?.length ||
+      next.width !== design?.width ||
+      options.view !== view;
     view = options.view;
     setting = options.setting;
     evening = options.evening;
-    if (design !== next) {
+    if (design !== next || adjust) {
       if (model) {
         for (const root of [
           model.house,
@@ -458,7 +462,7 @@ export function createScene(
           release(root);
         }
       }
-      model = buildHouse(next, palette);
+      model = buildHouse(next, palette, view === "Exterior");
       scene.add(model.house, model.doors, model.covers, model.porch);
       design = next;
     }
@@ -514,6 +518,7 @@ export function createScene(
         copy.visible = true;
         asset.add(copy);
       }
+      asset.updateMatrixWorld(true);
       if (kind === "GLB") {
         const { GLTFExporter } =
           await import("three/addons/exporters/GLTFExporter.js");
