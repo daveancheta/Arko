@@ -101,7 +101,46 @@ function concrete(ctx: CanvasRenderingContext2D, rand: () => number) {
     for (let j = 0; j < 4; j++) ctx.strokeRect(128 * i, 128 * j, 128, 128);
 }
 
+function plaster(ctx: CanvasRenderingContext2D, rand: () => number) {
+  noise(ctx, rand);
+  ctx.fillStyle = "#ffffffa0";
+  ctx.fillRect(0, 0, 512, 512);
+}
+
+function weave(ctx: CanvasRenderingContext2D, rand: () => number) {
+  noise(ctx, rand);
+  for (let y = 0; y < 512; y += 4) {
+    for (let x = 0; x < 512; x += 4) {
+      const cross = (x + y) % 8 === 0;
+      ctx.fillStyle = "#57493735";
+      ctx.fillRect(x, y, cross ? 1 : 4, cross ? 4 : 1);
+      ctx.fillStyle = "#ffffff90";
+      ctx.fillRect(x + 1, y + 1, cross ? 2 : 3, cross ? 3 : 2);
+    }
+  }
+}
+
+function veneer(ctx: CanvasRenderingContext2D, rand: () => number) {
+  noise(ctx, rand);
+  for (let i = 0; i < 850; i++) {
+    const y = rand() * 512;
+    ctx.strokeStyle = rand() < 0.6 ? "#54281121" : "#ffffff85";
+    ctx.lineWidth = 0.25 + rand() * 1.2;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 4) {
+      const bend = Math.sin((x * Math.PI) / 256);
+      ctx.lineTo(x, y + bend * (3 + 2 * Math.sin(y / 14)) + rand() * 0.6);
+    }
+    ctx.stroke();
+  }
+}
+
 export type Surface =
+  | "metal"
+  | "ceramic"
+  | "water"
+  | "paint"
+  | "foliage"
   | "wood"
   | "stone"
   | "grain"
@@ -118,11 +157,20 @@ export class Finishes {
     const saved = this.maps.get(key);
     if (saved) return saved;
     const map =
-      key === "wood" || key === "grain"
+      key === "wood"
         ? pattern(1024, floorboards)
         : pattern(
             512,
-            key === "grass" ? grass : key === "stone" ? concrete : noise,
+            (
+              {
+                grass,
+                foliage: grass,
+                stone: concrete,
+                grain: veneer,
+                cloth: weave,
+                wall: plaster,
+              } as Partial<Record<Surface, typeof noise>>
+            )[key] ?? noise,
           );
     this.maps.set(key, map);
     return map;
@@ -131,17 +179,42 @@ export class Finishes {
     const key = surface + color;
     const saved = this.materials.get(key);
     if (saved) return saved;
-    const mapped = !["glass", "plain", "lit"].includes(surface);
+    const mapped = [
+      "wood",
+      "grain",
+      "stone",
+      "cloth",
+      "wall",
+      "grass",
+      "foliage",
+    ].includes(surface);
+    const map = mapped ? this.texture(surface) : null;
+    const roughness: Partial<Record<Surface, number>> = {
+      glass: 0.08,
+      wood: 0.47,
+      grain: 0.51,
+      stone: 0.68,
+      metal: 0.28,
+      ceramic: 0.22,
+      water: 0.12,
+      paint: 0.24,
+      cloth: 0.94,
+    };
     const m = new T.MeshStandardMaterial({
       color,
-      roughness: surface === "glass" ? 0.13 : surface === "wood" ? 0.68 : 0.87,
-      map: mapped ? this.texture(surface) : null,
+      roughness: roughness[surface] ?? 0.82,
+      metalness: surface === "metal" ? 0.78 : surface === "paint" ? 0.28 : 0,
+      map,
+      bumpMap: map,
+      bumpScale:
+        surface === "wall" ? 0.001 : surface === "cloth" ? 0.002 : 0.004,
       transparent: surface === "glass",
       opacity: surface === "glass" ? 0.38 : 1,
       depthWrite: surface !== "glass",
       emissive: surface === "lit" ? color : 0,
       emissiveIntensity: 1.2,
     });
+    m.name = surface;
     this.materials.set(key, m);
     return m;
   }

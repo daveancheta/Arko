@@ -100,7 +100,15 @@ class Planting {
     r: number,
   ) {
     const v = new T.Vector3(dx, dy, dz);
-    const g = new T.CylinderGeometry(r * 0.43, r, v.length(), 6);
+    const g = new T.CylinderGeometry(r * 0.43, r, v.length(), 10, 7);
+    const points = g.getAttribute("position");
+    for (let i = 0; i < points.count; i++) {
+      const t = points.getY(i) / v.length() + 0.5;
+      const bow = Math.sin(Math.PI * t) * r * (Math.abs(dx) < 0.1 ? 0.18 : 0.7);
+      points.setX(i, points.getX(i) + bow * Math.sin(x + t * 4));
+      points.setZ(i, points.getZ(i) + bow * Math.cos(z + t * 3));
+    }
+    g.computeVertexNormals();
     g.applyQuaternion(
       new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),
@@ -108,7 +116,7 @@ class Planting {
       ),
     );
     g.translate(x + dx * 0.5, y + dy * 0.5, z + dz * 0.5);
-    this.builder.put(g, "#614936");
+    this.builder.put(g, "#635144", "grain");
   }
   private spray(
     x: number,
@@ -420,7 +428,7 @@ export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
     neighbor(b, x, z, index, side);
     b.finish("Neighbor", node);
   }
-  batch.block("#91ac62", mid, -0.24, 0, 1400, 0.06, 1400, "grass");
+  batch.block("#738e56", mid, -0.24, 0, 1400, 0.06, 1400, "grass");
   const street = front + 10;
   if (setting === "Neighborhood") {
     batch.block("#737575", mid, -0.19, street, 260, 0.025, 6.2, "wall");

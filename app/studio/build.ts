@@ -1,5 +1,5 @@
 import * as T from "three";
-import { contactShadows, detail } from "./interior";
+import { contactShadows, detail, wallShadows } from "./interior";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { type Surface, Finishes, projectUV } from "./materials";
@@ -9,6 +9,7 @@ import {
   opening,
   parts,
   dimensions,
+  type Kind,
   isWindow,
 } from "./objects";
 import { paint, solids, type Rect } from "./plan";
@@ -83,6 +84,33 @@ export function release(root: T.Object3D) {
     }
   });
   root.clear();
+}
+
+function objectFinish(kind: Kind, color: string): Surface {
+  if (color === "#a16c47") return "grain";
+  if (color === "#403c35" || color === "#b79051") return "metal";
+  if (kind === "Limestone panel") return "stone";
+  if (kind === "Ottoman" || kind === "Rug") return "cloth";
+  if (kind === "Pool" || color === "#9cc2c8")
+    return color === "#d8d6c8" ? "stone" : "water";
+  if (kind === "Hedge" || kind === "Planter" || kind === "Tree")
+    return color === "#73573d"
+      ? "grain"
+      : color === "#ba8465"
+        ? "ceramic"
+        : "foliage";
+  if (kind === "Car" || kind === "SUV")
+    return color === "#25282c" ? "plain" : "paint";
+  if (["Fridge", "Oven", "Dishwasher", "Washer"].includes(kind)) return "paint";
+  if (kind === "Floor lamp" && color === "#ffe9bc") return "lit";
+  if (
+    color === "#fcfaf4" ||
+    color === "#eae3d6" ||
+    kind === "Vanity" ||
+    kind === "Plant"
+  )
+    return "ceramic";
+  return "plain";
 }
 
 function buildLevel(
@@ -179,11 +207,9 @@ function buildLevel(
         ? "wall"
         : glass
           ? "glass"
-          : c === oak
-            ? "grain"
-            : plush || o.kind === "Rug"
-              ? "cloth"
-              : o.kind === "Limestone panel" ? "stone" : "plain";
+          : plush
+            ? "cloth"
+            : objectFinish(o.kind, c);
       const vehicle = o.kind === "Car" || o.kind === "SUV";
       const g =
         vehicle && c === "#25282c"
@@ -198,14 +224,28 @@ function buildLevel(
               )
             : round
               ? new T.CylinderGeometry(0.5, 0.45, 1, 16).scale(a * w, h, b * d)
-              : plush
-                ? new RoundedBoxGeometry(a * w, h, b * d, 2, 0.075)
-                : new T.BoxGeometry(a * w, h, b * d);
+              : plush || o.kind === "Bath"
+                ? new RoundedBoxGeometry(a * w, h, b * d, 3, 0.075)
+                : !opening(o) &&
+                    Math.min(a * w, h, b * d) > 0.035 &&
+                    ![
+                      "Timber screen",
+                      "Limestone panel",
+                      "Stairs",
+                      "Beam",
+                      "Column",
+                    ].includes(o.kind)
+                  ? new RoundedBoxGeometry(a * w, h, b * d, 1, 0.009)
+                  : new T.BoxGeometry(a * w, h, b * d);
       g.translate(u * a, v + h / 2, r * b)
         .rotateY((-o.turn * Math.PI) / 2)
         .translate(x, 0, z);
       if (surface !== "plain")
-        projectUV(g, surface === "grain" ? 2.1 : 1.6, surface === "grain");
+        projectUV(
+          g,
+          surface === "cloth" ? 0.48 : 1.6,
+          surface === "grain" && h > a * w,
+        );
       (leaf ? builder : batch).put(g, color, surface);
     }
   }
@@ -213,18 +253,31 @@ function buildLevel(
   for (const [name, batch] of materialBatches) batch.finish(name, house);
   const walls = solids(cut);
   for (const [x, y, w, h] of walls) {
+    const centerX = (x + w / 2) * unit - width / 2;
+    const centerZ = (y + h / 2) * unit - depth / 2;
     builder.block(
       wall,
-      (x + w / 2) * unit - width / 2,
+      centerX,
       0,
-      (y + h / 2) * unit - depth / 2,
+      centerZ,
       w * unit,
       height,
       h * unit,
       "wall",
     );
+    // Follow the cut wall runs so trim stops at door openings.
+    builder.block(
+      wall,
+      centerX,
+      0,
+      centerZ,
+      w * unit + 0.026,
+      0.095,
+      h * unit + 0.026,
+    );
   }
   builder.finish("Walls", house);
+  wallShadows(house, height);
   contactShadows(house, width, depth, unit, walls, blockers);
   // A pitched roof only makes sense over a simple rectangle.
   const pitched = roof === "Gable" && coverage > 0.975 && D < 28 && closed;
