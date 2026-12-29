@@ -1,4 +1,6 @@
 import type { Plan, Rect } from "./plan";
+import { fitOpening } from "./architecture.ts";
+import { wallRects } from "./measured.ts";
 
 export const sizes = {
   Door: [0.94, 0.22],
@@ -31,7 +33,7 @@ export const sizes = {
   Washer: [0.64, 0.65],
   Plant: [0.55, 0.55],
   Rug: [2.8, 1.95],
-  Stairs: [1, 3.6],
+  Stairs: [1, 4.8],
   Car: [1.85, 4.5],
   SUV: [1.96, 4.85],
   "Parking bay": [2.6, 5.2],
@@ -63,6 +65,8 @@ export type Item = {
   confidence?: number;
   swing?: number;
   hinge?: number;
+  head?: number;
+  sill?: number;
   span?: [number, number];
   kind: Kind;
   x: number;
@@ -80,6 +84,23 @@ export const item = (
 export const isWindow = (k: Kind) =>
   k === "Window" || k === "High window" || k === "Glass wall";
 export const opening = (o: Item) => o.kind === "Door" || isWindow(o.kind);
+// Elevations from the finished floor to the outer edges of the frame, in metres.
+export function openingHeights(o: Item, height: number) {
+  const defaultSill =
+    o.kind === "Window" ? 0.9 : o.kind === "High window" ? 1.6 : 0;
+  const defaultHead = o.kind === "Glass wall" ? 2.4 : 2.1;
+  const clearance = Math.min(0.1, height);
+  const requestedSill = o.kind === "Door" ? 0 : (o.sill ?? defaultSill);
+  const head = Math.min(
+    height,
+    Math.max(
+      clearance,
+      o.head ?? Math.max(defaultHead, requestedSill + clearance),
+    ),
+  );
+  const sill = Math.max(0, Math.min(requestedSill, head - clearance));
+  return { sill, head };
+}
 export function dimensions(o: Item) {
   const [w, d] = o.span ?? sizes[o.kind];
   return [w * o.scale, opening(o) ? d : d * o.scale];
@@ -122,12 +143,18 @@ function wallBand(plan: Plan, o: Item, unit: number, vertical: boolean) {
 
 export function snap(plan: Plan, o: Item, unit: number): Item {
   if (!opening(o)) return o;
-  const h = wallBand(plan, o, unit, false),
-    v = wallBand(plan, o, unit, true);
+  const walls = wallRects(plan);
+  const length = dimensions(o)[0] / unit;
+  const h = fitOpening(walls, o.x, o.y, length, false, unit),
+    v = fitOpening(walls, o.x, o.y, length, true, unit);
   if (!h && !v) return o;
-  if (!h || (v && v.score > h.score))
-    return { ...o, turn: o.turn % 2 ? o.turn : 1, x: (v.first + v.last) / 2 };
-  return { ...o, turn: o.turn % 2 ? 0 : o.turn, y: (h.first + h.last) / 2 };
+  if (
+    v &&
+    (!h ||
+      (v.supported !== h.supported ? v.supported : v.distance < h.distance))
+  )
+    return { ...o, turn: o.turn % 2 ? o.turn : 1, x: v.center };
+  return h ? { ...o, turn: o.turn % 2 ? 0 : o.turn, y: h.center } : o;
 }
 
 export function aperture(plan: Plan, o: Item, unit: number): Rect {
@@ -389,7 +416,7 @@ export function recognize(
     >();
     for (let row = 0; row < rows; row++) {
       let previous = -1;
-      for (let x = 0; x < cols;) {
+      for (let x = 0; x < cols; ) {
         if (!pixels[row * stride + x * step]) {
           x++;
           continue;
@@ -660,7 +687,15 @@ export function parts(kind: Kind, height: number) {
       const courses = ["#cbbba4", "#d7cab5", "#d1c2ad", "#dacdb8"];
       slab("#867967", 0, height);
       for (let i = 0; i < 8; i++)
-        box(courses[i % 4], 0, (height * i) / 8, 0.5, 1, height / 8 - 0.009, 0.14);
+        box(
+          courses[i % 4],
+          0,
+          (height * i) / 8,
+          0.5,
+          1,
+          height / 8 - 0.009,
+          0.14,
+        );
       break;
     }
     case "Timber screen":

@@ -69,13 +69,17 @@ export default function Viewer({
       status(
         !info?.webgl
           ? "Basic preview · Enable WebGL for landscaping"
-          : !info.hasWalls
-            ? "Draw a wall to start building"
-            : !info.closed && !design.plan.floor
-              ? "Open outline · Using a rectangular base"
-              : design.roof === "Gable" && !info.pitched && view === "Exterior"
-                ? "Flat roof fitted to this footprint"
-                : "",
+          : info.warning
+            ? info.warning
+            : !info.hasWalls
+              ? "Draw a wall to start building"
+              : !info.closed && !design.plan.floor
+                ? "Open outline · Using a rectangular base"
+                : design.roof === "Gable" &&
+                    !info.pitched &&
+                    view === "Exterior"
+                  ? "Flat roof fitted to this footprint"
+                  : "",
       );
     });
     return () => cancelAnimationFrame(frame);

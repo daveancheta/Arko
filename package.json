@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test app/studio/plan.test.mjs app/studio/analysis.test.mjs",
+    "test": "node --test \"app/studio/*.test.mjs\"",
     "lint": "eslint"
   },
   "dependencies": {

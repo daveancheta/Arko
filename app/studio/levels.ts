@@ -1,6 +1,14 @@
-import { footprint } from "./footprint.ts";
-import { paint, solids, type Rect } from "./plan.ts";
-import type { Plan } from "./plan.ts";
+import { enclosedFloor } from "./architecture.ts";
+import type { Plan, Rect } from "./plan.ts";
+import {
+  clipRect,
+  cutRects,
+  editWalls,
+  floorRects,
+  rasterize,
+  wallRects,
+} from "./measured.ts";
+export { cutRects, editWalls, floorRects, wallRects };
 export type Level = {
   plan: Plan;
   height: number;
@@ -71,16 +79,18 @@ export function expandLot(
         Math.max(1, bottom - top),
       ];
     }
-    function raster(pixels: Uint8Array) {
-      const next = { w, h, pixels: new Uint8Array(w * h) };
-      for (const rect of solids({ ...old, pixels })) paint(next, box(rect));
-      return next.pixels;
+    function transform([x, y, a, b]: Rect): Rect {
+      return [dx + x * ratio, dy + y * ratio, a * ratio, b * ratio];
     }
+    const walls = wallRects(old).map(transform);
+    const slabs = floorRects(old)?.map(transform);
     const plan: Plan = {
       w,
       h,
-      pixels: raster(old.pixels),
-      floor: old.floor && raster(old.floor),
+      walls,
+      slabs,
+      pixels: rasterize({ w, h }, walls),
+      floor: slabs && rasterize({ w, h }, slabs),
       items: old.items?.map((o) => ({
         ...o,
         x: dx + o.x * ratio,
@@ -136,26 +146,27 @@ export function drawArea(
   tool: "Room" | "Floor" | "Void",
   stroke: number,
 ) {
-  const [x, y, a, b] = rect;
-  if (tool === "Room" && Math.min(a, b) <= 2 * stroke) return plan;
-  const next = { ...plan };
+  const clipped = clipRect(plan, rect);
+  if (!clipped) return plan;
+  const [x, y, a, b] = clipped;
+  let next = plan;
   if (tool === "Room") {
-    next.pixels = plan.pixels.slice();
-    for (const edge of [
+    if (Math.min(a, b) <= 2 * stroke || stroke <= 0) return plan;
+    next = editWalls(plan, [
       [x, y, a, stroke],
       [x, y + b - stroke, a, stroke],
-      [x, y, stroke, b],
-      [x + a - stroke, y, stroke, b],
-    ] as Rect[])
-      paint(next, edge);
-    if (!plan.floor && footprint(next, width).closed) return next;
+      [x, y + stroke, stroke, b - 2 * stroke],
+      [x + a - stroke, y + stroke, stroke, b - 2 * stroke],
+    ]);
+    if (!plan.floor && enclosedFloor(wallRects(next), width / plan.w)) return next;
   }
-  const auto = footprint(plan, width);
-  next.floor =
-    plan.floor?.slice() ??
-    (auto.closed || tool === "Void"
-      ? auto.mask
-      : new Uint8Array(plan.w * plan.h));
-  paint({ ...next, pixels: next.floor }, rect, tool === "Void");
-  return next;
+  let base = floorRects(plan);
+  if (!base) {
+    base =
+      enclosedFloor(wallRects(plan), width / plan.w) ??
+      (tool === "Void" ? [[0, 0, plan.w, plan.h]] : []);
+  }
+  const slabs = cutRects(base, clipped);
+  if (tool !== "Void") slabs.push(clipped);
+  return { ...next, slabs, floor: rasterize(plan, slabs) };
 }

@@ -18,14 +18,19 @@ import {
   Copy,
   ChevronDown,
 } from "lucide-react";
-import { drawArea } from "./levels";
-import { paint, type Rect, type Plan } from "./plan";
+import { drawArea, editWalls } from "./levels";
+import { gridCoordinate, strokeRect, wallRects } from "./measured";
+import { fitOpening } from "./architecture";
+import { stairFlight } from "./stairs";
+import type { Rect, Plan } from "./plan";
 import { Catalog, groups } from "./catalog";
 import {
   dimensions,
-  bounds,
   snap,
   item,
+  opening,
+  openingHeights,
+  isWindow,
   type Item,
   type Kind,
 } from "./objects";
@@ -64,18 +69,19 @@ export function Editor({
   const { plan, width, height } = design;
   const { w, h, source } = plan;
   const unit = width / w;
-  const rasterScale = Math.min(3, 3072 / Math.max(w, h));
+  const rasterScale =
+    Math.min(3072, Math.max(1600, 3 * Math.max(w, h))) / Math.max(w, h);
   const maxZoom = Math.max(
     5,
     Math.min(50, Math.ceil((Math.max(w, h) * unit) / 6)),
   );
-  const snapSize = Math.max(0.1, unit);
   const [mode, setMode] = useState<Tool>(() =>
     !plan.pixels.includes(1) && !plan.items?.length ? "Room" : "Select",
   );
   const [kind, choose] = useState<Kind>("Sofa");
   const [selected, pick] = useState(-1);
-  const [centimetres, thickness] = useState(16);
+  const [centimetres, thickness] = useState(15);
+  const strokeWidth = centimetres / 100 / unit;
   const [reference, opacity] = useState(mode === "Wall" ? 0.8 : 0.45);
   const [adjustedSize, changeSize] = useState<number | null>(null);
   const [drag, setDrag] = useState<Item | null>(null);
@@ -88,7 +94,22 @@ export function Editor({
   const current = items[selected];
   const [grid, setGrid] = useState(true);
   const area = mode === "Floor" || mode === "Room" || mode === "Void";
-  const below = design.others?.[(design.active ?? 0) - 1]?.plan;
+  const lower = design.others?.[(design.active ?? 0) - 1];
+  const connected = (design.active ?? 0) < (design.others?.length ?? 0);
+  const heights =
+    current && opening(current) ? openingHeights(current, height) : null;
+  const host =
+    heights &&
+    fitOpening(
+      wallRects(plan),
+      current.x,
+      current.y,
+      dimensions(current)[0] / unit,
+      !!(current.turn % 2),
+      unit,
+    );
+  const stair =
+    current?.kind === "Stairs" && stairFlight(current, height, connected);
   const erase = mode === "Erase";
   const navigate = !!marker && mode === "Select";
   function tool(m: Tool) {
@@ -108,11 +129,19 @@ export function Editor({
     setMode("Select");
   }
   function scale(next: number) {
-    setZoom(Math.min(maxZoom, Math.max(1, next)));
+    const z = Math.min(maxZoom, Math.max(1, next));
+    setZoom(z);
+    setPan(clampPan(pan.x, pan.y, z));
     if (next <= 1) {
-      setPan({ x: 0, y: 0 });
       if (mode === "Pan") tool("Select");
     }
+  }
+  function clampPan(x: number, y: number, z: number) {
+    const limit = (coordinate: number, size: number) => {
+      const edge = (size * (1 - 1 / z)) / 2;
+      return Math.max(-edge, Math.min(edge, coordinate));
+    };
+    return { x: limit(x, w), y: limit(y, h) };
   }
   useEffect(() => {
     renderPlan(
@@ -130,7 +159,11 @@ export function Editor({
       reference,
       grid,
       mode,
-      below,
+      lower?.plan,
+      zoom,
+      pan,
+      connected,
+      lower?.height,
     );
   }, [
     plan,
@@ -146,47 +179,39 @@ export function Editor({
     reference,
     grid,
     mode,
-    below,
+    lower,
+    zoom,
+    pan,
+    connected,
   ]);
   function point(e: PointerEvent<HTMLCanvasElement>): Point {
     const r = e.currentTarget.getBoundingClientRect();
-    const snapGrid = (p: number, limit: number) =>
-      grid && mode !== "Select"
-        ? Math.min(
-            limit - 1,
-            Math.round((Math.round((p * unit) / snapSize) * snapSize) / unit),
-          )
-        : p;
-    const raw: Point = [
-      Math.max(
-        0,
-        Math.min(w - 1, Math.floor(((e.clientX - r.left) * w) / r.width)),
-      ),
-      Math.max(
-        0,
-        Math.min(h - 1, Math.floor(((e.clientY - r.top) * h) / r.height)),
-      ),
-    ];
-    return [snapGrid(raw[0], w), snapGrid(raw[1], h)];
+    const snap = grid && mode !== "Select";
+    const x =
+      w / 2 - pan.x + (((e.clientX - r.left) / r.width - 0.5) * w) / zoom;
+    const y =
+      h / 2 - pan.y + (((e.clientY - r.top) / r.height - 0.5) * h) / zoom;
+    return [gridCoordinate(x, w, unit, snap), gridCoordinate(y, h, unit, snap)];
   }
   function stroke(e: PointerEvent<HTMLCanvasElement>): Rect {
-    const [x, y] = origin.current!,
-      [a, b] = point(e);
-    const dx = Math.abs(x - a),
-      dy = Math.abs(y - b),
-      t = Math.max(1, Math.round(centimetres / 100 / unit)),
-      r = Math.floor(t / 2);
-    if (area) return [Math.min(x, a), Math.min(y, b), dx + 1, dy + 1];
-    if (erase) return [Math.min(a, x) - r, Math.min(b, y) - r, dx + t, dy + t];
-    return dx >= dy
-      ? [Math.min(x, a) - r, y - r, dx + t, t]
-      : [x - r, Math.min(b, y) - r, t, dy + t];
+    return strokeRect(
+      plan,
+      origin.current!,
+      point(e),
+      area ? "area" : erase ? "erase" : "wall",
+      strokeWidth,
+    );
   }
   function hitTest(x: number, y: number) {
     let rug = -1;
     for (let i = items.length - 1; i >= 0; i--) {
-      const [l, t, a, b] = bounds(items[i], unit);
-      if (x >= l - 2 && x <= l + a + 2 && y >= t - 2 && y <= t + b + 2) {
+      const object = items[i];
+      const [a, b] = dimensions(object);
+      const [dx, dy] = object.turn % 2 ? [b, a] : [a, b];
+      if (
+        Math.abs(x - object.x) * unit <= dx / 2 + 0.06 &&
+        Math.abs(y - object.y) * unit <= dy / 2 + 0.06
+      ) {
         if (items[i].kind !== "Rug") return i;
         rug = i;
       }
@@ -198,7 +223,11 @@ export function Editor({
     e.currentTarget.setPointerCapture(e.pointerId);
     const [x, y] = point(e);
     if (mode === "Pan") {
-      origin.current = [e.clientX - pan.x, e.clientY - pan.y];
+      const rect = e.currentTarget.getBoundingClientRect();
+      origin.current = [
+        (e.clientX * w) / rect.width / zoom - pan.x,
+        (e.clientY * h) / rect.height / zoom - pan.y,
+      ];
       return;
     }
     if (mode === "Add") {
@@ -223,12 +252,13 @@ export function Editor({
     const [a, b] = origin.current;
     if (mode === "Pan") {
       const rect = e.currentTarget.getBoundingClientRect();
-      const clamp = (v: number, size: number) =>
-        Math.min(size * 0.44, Math.max(-size * 0.44, v));
-      setPan({
-        x: clamp(e.clientX - a, rect.width),
-        y: clamp(e.clientY - b, rect.height),
-      });
+      setPan(
+        clampPan(
+          (e.clientX * w) / rect.width / zoom - a,
+          (e.clientY * h) / rect.height / zoom - b,
+          zoom,
+        ),
+      );
     } else if (mode === "Select" && current) {
       const [x, y] = point(e);
       setDrag({
@@ -242,18 +272,10 @@ export function Editor({
     if (!e.isPrimary || !origin.current) return;
     if (mode === "Select" && drag) update(snap(plan, drag, unit));
     if (area) {
-      const next = drawArea(
-        plan,
-        width,
-        stroke(e),
-        mode,
-        Math.max(1, Math.round(centimetres / 100 / unit)),
-      );
+      const next = drawArea(plan, width, stroke(e), mode, strokeWidth);
       if (next !== plan) commit(next);
     } else if (mode === "Wall" || erase) {
-      const next = { ...plan, pixels: plan.pixels.slice() };
-      paint(next, stroke(e), erase);
-      commit(next);
+      commit(editWalls(plan, [stroke(e)], erase));
     }
     cancel();
   }
@@ -309,7 +331,7 @@ export function Editor({
         ))}
         <button
           aria-label="Snap to grid"
-          title={`Snap to ${Math.round(snapSize * 100)} cm grid`}
+          title="Snap to 10 cm grid"
           aria-pressed={grid}
           onClick={() => setGrid(!grid)}
         >
@@ -355,14 +377,18 @@ export function Editor({
             <button aria-pressed={mode === "Void"} onClick={() => tool("Void")}>
               Cut out
             </button>
-            <button onClick={() => commit({ ...plan, floor: undefined })}>
+            <button
+              onClick={() =>
+                commit({ ...plan, floor: undefined, slabs: undefined })
+              }
+            >
               Auto
             </button>
           </>
         ) : (
           <span>
-            {grid ? Math.round(snapSize * 100) + " cm snap" : "Free"} ·{" "}
-            {+width.toFixed(2)} × {(h * unit).toFixed(2)} m
+            {grid ? "10 cm snap" : "Free"} · {+width.toFixed(2)} ×{" "}
+            {(h * unit).toFixed(2)} m
           </span>
         )}
       </div>
@@ -371,10 +397,6 @@ export function Editor({
           ref={canvas}
           width={Math.round(w * rasterScale)}
           height={Math.round(h * rasterScale)}
-          style={{
-            transform:
-              "translate(" + pan.x + "px," + pan.y + "px) scale(" + zoom + ")",
-          }}
           aria-label="Floor plan drawing surface"
           data-tool={mode}
           onPointerDown={down}
@@ -427,12 +449,7 @@ export function Editor({
             value={centimetres}
             onChange={(e) => thickness(+e.target.value)}
           />
-          <output>
-            {Math.round(
-              Math.max(1, Math.round(centimetres / (100 * unit))) * unit * 100,
-            )}{" "}
-            cm
-          </output>
+          <output>{centimetres} cm</output>
         </label>
       )}
       {source && (
@@ -465,7 +482,14 @@ export function Editor({
               const k = e.target.value as Kind;
               choose(k);
               if (current)
-                update({ ...current, kind: k, scale: 1, span: undefined });
+                update({
+                  ...current,
+                  kind: k,
+                  scale: 1,
+                  span: undefined,
+                  head: undefined,
+                  sill: undefined,
+                });
               else tool("Add");
             }}
           >
@@ -556,13 +580,35 @@ export function Editor({
       </div>
       {current && (
         <div className="precision">
-          {["Width", "Depth", "X", "Y"].map((name, i) => {
+          {[
+            "Width",
+            "Depth",
+            "X",
+            "Y",
+            ...(heights
+              ? ["Head", ...(isWindow(current.kind) ? ["Sill"] : [])]
+              : []),
+          ].map((name, i) => {
             const [a, b] = dimensions(current);
-            const value = +[a, b, current.x * unit, current.y * unit][
-              i
-            ].toFixed(3);
+            const depth = host ? host.rect[current.turn % 2 ? 2 : 3] * unit : b;
+            const value = +[
+              a,
+              depth,
+              current.x * unit,
+              current.y * unit,
+              heights?.head ?? 0,
+              heights?.sill ?? 0,
+            ][i].toFixed(3);
             const limit =
-              i === 2 ? width : i === 3 ? h * unit : Math.max(width, h * unit);
+              i === 2
+                ? width
+                : i === 3
+                  ? h * unit
+                  : i === 4
+                    ? height
+                    : i === 5
+                      ? +(heights!.head - 0.1).toFixed(3)
+                      : Math.max(width, h * unit);
             return (
               <label key={name}>
                 {name} (m)
@@ -571,7 +617,17 @@ export function Editor({
                   aria-label={"Object " + name}
                   key={selected + "-" + value}
                   defaultValue={value}
-                  min={i < 2 ? 0.05 : 0}
+                  min={
+                    i < 2
+                      ? 0.05
+                      : i === 4
+                        ? +(heights!.sill + 0.1).toFixed(3)
+                        : 0
+                  }
+                  readOnly={i === 1 && !!host}
+                  title={
+                    i === 1 && host ? "Matches the wall thickness" : undefined
+                  }
                   max={limit}
                   step="any"
                   onKeyDown={(e) => {
@@ -591,7 +647,9 @@ export function Editor({
                       return;
                     }
                     if (n === value) return;
-                    if (i < 2)
+                    if (i >= 4)
+                      update({ ...current, [i === 4 ? "head" : "sill"]: n });
+                    else if (i < 2)
                       update({
                         ...current,
                         scale: 1,
@@ -610,6 +668,19 @@ export function Editor({
               </label>
             );
           })}
+          {heights && (
+            <span className="dimensionNote">
+              Head{isWindow(current.kind) ? " and sill" : ""} measured from the
+              finished floor.{host ? " Depth follows the wall." : ""}
+            </span>
+          )}
+          {stair && (
+            <span className="dimensionNote">
+              {stair.risers} risers at {(stair.riser * 100).toFixed(1)} cm ·{" "}
+              {(stair.tread * 100).toFixed(1)} cm treads ·{" "}
+              {stair.rise.toFixed(2)} m rise
+            </span>
+          )}
         </div>
       )}
     </>

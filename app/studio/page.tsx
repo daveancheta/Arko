@@ -194,15 +194,12 @@ function LotSize({
             ? "Keep both sides at least as large as the current lot."
             : (width * grid.h * grid.unit).toLocaleString("en-US", {
                 maximumFractionDigits: 2,
-              }) +
-              " m² · " +
-              +(grid.unit * 100).toFixed(2) +
-              " cm grid"}
+              }) + " m²"}
       </output>
       {current && (
         <p>
-          Expands all floors around the centre. Walls snap to the new grid.
-          Furniture keeps its size.
+          Adds land around every floor. Walls, openings and furniture keep their
+          measurements.
         </p>
       )}
       <button className="primary" disabled={!valid || !!smaller || !!same}>

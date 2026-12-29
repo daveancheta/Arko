@@ -4,6 +4,10 @@ export type Plan = {
   h: number;
   pixels: Uint8Array;
   floor?: Uint8Array;
+  // Fractional grid coordinates are authoritative after the first edit.
+  // Keep the masks above for image analysis, room fills and navigation.
+  walls?: Rect[];
+  slabs?: Rect[];
   survey?: import("./survey").Survey;
   source?: ImageData;
   items?: import("./objects").Item[];

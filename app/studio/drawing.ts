@@ -1,4 +1,7 @@
-import { type Plan, type Rect, solids } from "./plan";
+import type { Plan, Rect } from "./plan";
+import { floorRects, wallRects } from "./measured";
+import { fitOpening } from "./architecture";
+import { stairFlight } from "./stairs";
 import { type Item, parts, opening, dimensions } from "./objects";
 import type { Marker } from "./scene";
 
@@ -8,13 +11,25 @@ export function symbol(
   unit: number,
   height: number,
   selected: boolean,
+  walls?: Rect[],
+  connected = false,
 ) {
-  const [w, d] = dimensions(o).map((n) => n / unit);
+  const [w, depth] = dimensions(o).map((n) => n / unit);
+  const vertical = !!(o.turn % 2);
+  const fit =
+    walls && opening(o)
+      ? fitOpening(walls, o.x, o.y, w, vertical, unit)
+      : undefined;
+  const d = fit?.rect[vertical ? 2 : 3] ?? depth;
   ctx.save();
-  ctx.translate(o.x, o.y);
+  ctx.translate(
+    fit && vertical ? fit.center : o.x,
+    fit && !vertical ? fit.center : o.y,
+  );
   ctx.rotate((o.turn * Math.PI) / 2);
   ctx.strokeStyle = "#515649";
-  ctx.lineWidth = 0.66;
+  const ink = Math.min(1, 0.03 / unit);
+  ctx.lineWidth = 0.66 * ink;
   const box = (x: number, y: number, s: number, t: number, r = 0) => {
     ctx.beginPath();
     ctx.roundRect(x, y, s, t, r);
@@ -23,15 +38,15 @@ export function symbol(
   };
   if (opening(o)) {
     ctx.fillStyle = "#f6f8f6";
-    ctx.fillRect(-w / 2, -d / 2 - 1, w, d + 2);
+    ctx.fillRect(-w / 2, -d / 2 - ink, w, d + 2 * ink);
     if (o.kind === "Door") {
       ctx.strokeStyle = "#8d9387";
-      ctx.lineWidth = 0.75;
+      ctx.lineWidth = 0.75 * ink;
       ctx.beginPath();
       ctx.arc(-w / 2, 0, w, -Math.PI / 2, 0);
       ctx.stroke();
       ctx.fillStyle = "#ad8d66";
-      box(-w / 2, -w, 1.8, w);
+      box(-w / 2, -w, 1.8 * ink, w);
     } else {
       ctx.fillStyle = "#d3e8e7";
       box(-w / 2, -d * 0.32, w, d * 0.64);
@@ -40,6 +55,17 @@ export function symbol(
       ctx.lineTo(w / 2, 0);
       ctx.stroke();
     }
+  } else if (o.kind === "Stairs") {
+    const { risers } = stairFlight(o, height, connected);
+    ctx.fillStyle = "#d2b493";
+    box(-w / 2, -d / 2, w, d);
+    ctx.beginPath();
+    for (let i = 1; i < risers; i++) {
+      const y = d * (i / risers - 0.5);
+      ctx.moveTo(-w / 2, y);
+      ctx.lineTo(w / 2, y);
+    }
+    ctx.stroke();
   } else if (o.kind === "Plant") {
     for (let i = 0; i < 9; i++) {
       ctx.fillStyle = i % 2 ? "#94a57b" : "#607455";
@@ -70,8 +96,13 @@ export function symbol(
   }
   if (selected) {
     ctx.strokeStyle = "#007b60";
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(-w / 2 - 2, -d / 2 - 2, w + 4, d + 4);
+    ctx.lineWidth = 1.8 * ink;
+    ctx.strokeRect(
+      -w / 2 - 2 * ink,
+      -d / 2 - 2 * ink,
+      w + 4 * ink,
+      d + 4 * ink,
+    );
   }
   ctx.restore();
 }
@@ -90,12 +121,26 @@ export function renderPlan(
   grid = false,
   mode = "",
   below?: Plan,
+  zoom = 1,
+  pan = { x: 0, y: 0 },
+  connected = false,
+  lowerHeight = height,
 ) {
   const { w, h, source } = plan;
   const ctx = canvas.getContext("2d")!;
   const unit = width / w;
-  ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
-  ctx.clearRect(0, 0, w, h);
+  // Zoom in drawing coordinates instead of magnifying an already rasterized
+  // image. Subpixel walls regain their intended thickness as you zoom in.
+  ctx.resetTransform();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale((canvas.width / w) * zoom, (canvas.height / h) * zoom);
+  ctx.translate(pan.x - w / 2, pan.y - h / 2);
+  const fillRects = (rects: Rect[]) => {
+    ctx.beginPath();
+    for (const rect of rects) ctx.rect(...rect);
+    ctx.fill();
+  };
   if (source && reference > 0) {
     const img = document.createElement("canvas");
     img.width = w;
@@ -105,35 +150,46 @@ export function renderPlan(
     ctx.drawImage(img, 0, 0);
     ctx.globalAlpha = 1;
   }
-  if (plan.floor) {
+  const slabs = floorRects(plan);
+  if (slabs) {
     ctx.fillStyle = "#eadac4";
-    for (const box of solids({ ...plan, pixels: plan.floor }))
-      ctx.fillRect(...box);
+    fillRects(slabs);
   }
   if (grid) {
-    const step = Math.max(0.1 / unit, 1);
-    for (let i = 0; i * step < w; i++) {
+    const pixels = (canvas.width / w) * zoom;
+    const step = ((0.1 / unit) * pixels < 3 ? 1 : 0.1) / unit;
+    const line = 1.2 / pixels;
+    const x0 = w / 2 - pan.x - w / (2 * zoom);
+    const y0 = h / 2 - pan.y - h / (2 * zoom);
+    for (let i = Math.ceil(x0 / step); i * step < x0 + w / zoom; i++) {
       ctx.fillStyle = i % 10 ? "#395e5110" : "#395e5130";
-      ctx.fillRect(i * step, 0, 0.45, h);
+      ctx.fillRect(i * step, 0, line, h);
     }
-    for (let i = 0; i * step < h; i++) {
+    for (let i = Math.ceil(y0 / step); i * step < y0 + h / zoom; i++) {
       ctx.fillStyle = i % 10 ? "#395e5110" : "#395e5130";
-      ctx.fillRect(0, i * step, w, 0.45);
+      ctx.fillRect(0, i * step, w, line);
     }
   }
   if (below) {
     ctx.fillStyle = "#446d6340";
-    for (const box of solids(below)) ctx.fillRect(...box);
+    fillRects(wallRects(below));
+    ctx.save();
+    ctx.globalAlpha = 0.46;
+    for (const o of below.items ?? [])
+      if (o.kind === "Stairs")
+        symbol(ctx, o, unit, lowerHeight, false, undefined, true);
+    ctx.restore();
   }
   ctx.fillStyle = source ? "#2b594c" : "#2c3733";
-  for (const r of solids(plan)) ctx.fillRect(...r);
+  const walls = wallRects(plan);
+  fillRects(walls);
   const items = plan.items ?? [];
   // Rugs stay below furniture even if the user adds one last.
   for (const rugs of [true, false]) {
     items.forEach((obj, i) => {
       const o = i === selected && drag ? drag : obj;
       if ((o.kind === "Rug") === rugs)
-        symbol(ctx, o, unit, height, i === selected);
+        symbol(ctx, o, unit, height, i === selected, walls, connected);
     });
   }
   if (preview) {
@@ -149,7 +205,7 @@ export function renderPlan(
     ctx.save();
     ctx.translate(marker.x, marker.y);
     ctx.rotate(-marker.heading);
-    const s = Math.max(h, w) / 400;
+    const s = Math.max(h, w) / (400 * zoom);
     ctx.scale(s, s);
     ctx.fillStyle = "#0b7e673c";
     ctx.beginPath();

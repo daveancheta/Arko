@@ -4,11 +4,13 @@ Open `/studio` to edit Garden House or choose **New blank plan** from the projec
 
 ## Drawing and storeys
 
-- **New plan** opens a blank workspace. Drag opposite corners with **Room** or draw horizontal and vertical segments with **Wall**. **Snap** rounds points to the nearest 10 cm before conversion to the drawing grid.
+- **New plan** accepts hectares or side lengths in metres. Drag opposite corners with **Room** to set its outer faces, or draw along the centre of a **Wall**. **Snap** rounds points to the nearest 10 cm. Wall thickness is independent of the snap setting and the image grid.
+- **Lot size** adds land around all floors while retaining measured wall, slab and opening dimensions. **Scale width** changes the size of the design. Raster plans start with the precision of the original drawing.
 - **Floor** adds rectangular surfaces to the slab. **Cut out** creates an opening such as a stairwell. **Auto** restores the automatic footprint. The wall eraser works independently.
 - **+ Floor** adds a blank storey at the top. The copy button duplicates the selected storey and the trash button removes it. The grey outline shows walls on the floor below. Width is shared across the building. Height, walls, finishes and objects are separate per storey.
 - Use the grid button beside the object selector to browse the library. Select an object and tap the drawing. The coordinate fields measure the centre from the upper left in metres. Width and depth follow the object when rotated.
-- **Exterior** displays and exports the stack. **Interior** and **Walk** isolate the selected floor. Switch floors using the floor selector. Stairs are placed manually.
+- Select a door or window to adjust its **Head** height above the finished floor. **Sill** sets the bottom of a window. Depth follows the wall when fitted. The default door and standard window heads are 2.1 m, with a 0.9 m sill for standard windows. Each floor's wall height determines its ceiling height.
+- **Exterior** displays and exports the stack. **Interior** and **Walk** isolate the selected floor. Switch floors using the floor selector. Place straight stairs on the lower level. The model automatically cuts the floor above and includes its 18 cm slab in the rise. Check the landing and any warnings before adjusting the stair run. The upper preview shows the incoming flight for orientation.
 
 ## Navigation and export
 

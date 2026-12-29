@@ -1188,6 +1188,14 @@
   font-size: 13px;
   color: var(--ink);
 }
+.precision .dimensionNote {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.studio .precision input:read-only {
+  background: var(--soft);
+  color: var(--muted);
+}
 
 .panelHeading h1 {
   margin-right: auto;

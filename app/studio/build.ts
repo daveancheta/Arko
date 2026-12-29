@@ -3,20 +3,16 @@ import { contactShadows, detail, wallShadows } from "./interior";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { type Surface, Finishes, projectUV } from "./materials";
-import {
-  bounds,
-  aperture,
-  opening,
-  parts,
-  dimensions,
-  type Kind,
-  isWindow,
-} from "./objects";
-import { paint, solids, type Rect } from "./plan";
-import { footprint, walkStart } from "./footprint";
+import { bounds, opening, parts, dimensions, type Kind } from "./objects";
+import { paint, type Plan, type Rect } from "./plan";
+import { walkStart } from "./footprint";
+import { region, shell } from "./architecture";
+import { structure } from "./structure";
+import { buildOpening } from "./joinery";
+import { buildStair, stairFlight, slabThickness, stairVoid } from "./stairs";
+import { levels, type Stack } from "./levels";
 
 export type Roof = "Flat" | "Gable";
-import { levels, type Stack } from "./levels";
 export type Design = Stack & {
   width: number;
   roof: Roof;
@@ -43,6 +39,20 @@ export class Batch {
       geo.dispose();
     } else group.push(geo);
     this.buckets.set(material, group);
+  }
+  triangles(color: string, positions: number[], surface: Surface = "plain") {
+    if (!positions.length) return;
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+    g.computeVertexNormals();
+    g.setAttribute(
+      "uv",
+      new T.BufferAttribute(
+        new Float32Array(g.attributes.position.count * 2),
+        2,
+      ),
+    );
+    this.put(projectUV(g, surface === "grain" ? 1.6 : 2.6), color, surface);
   }
   block(
     color: string,
@@ -116,11 +126,24 @@ function objectFinish(kind: Kind, color: string): Surface {
 function buildLevel(
   { plan, width, height, finish, wall, roof }: Design,
   palette: Finishes,
+  below: Plan | undefined,
+  connected: boolean,
 ) {
-  const unit = width / plan.w,
-    depth = plan.h * unit;
-  const { mask, barriers, closed, rect, coverage } = footprint(plan, width);
-  const [left, back, sx, sz] = rect;
+  const layout = structure(plan, width, height, below);
+  const {
+    unit,
+    mask,
+    closed,
+    coverage,
+    walls,
+    trim,
+    cuts,
+    floor,
+    support,
+    warnings,
+  } = layout;
+  const depth = plan.h * unit;
+  const [left, back, sx, sz] = layout.site;
   const x0 = left * unit - width / 2,
     z0 = back * unit - depth / 2;
   const W = sx * unit,
@@ -139,77 +162,77 @@ function buildLevel(
     doors = new T.Group(),
     porch = new T.Group();
   const builder = new Batch(palette);
-  const cut = { ...plan, pixels: plan.pixels.slice() };
   const blockers: Rect[] = [];
   const edits = plan.items ?? [];
-  const slab = solids({ ...plan, pixels: mask });
-  const oak = "#a16c47",
-    graphite = "#373c3a";
+  const graphite = "#373c3a";
   const isStone = finish === floorColors[1];
-  // Preserve the exact region contours, including thresholds under doors.
-  const floor =
-    closed && plan.survey
-      ? [
-          ...solids({
-            ...plan,
-            pixels: mask.map((p, i) => (barriers[i] ? 0 : p)),
-          }),
-          ...solids({ ...plan, pixels: barriers }),
-        ]
-      : slab;
-  for (const [x, y, w, h] of floor) {
-    builder.block(
-      finish,
-      (x + w / 2) * unit - width / 2,
-      -0.18,
-      (y + h / 2) * unit - depth / 2,
-      w * unit,
-      0.18,
-      h * unit,
-      isStone ? "stone" : "wood",
-    );
-  }
+  const surface = (rects: Rect[], lo: number, hi: number) =>
+    shell(rects, lo, hi, [], unit, width, depth);
+  builder.triangles(
+    finish,
+    surface(floor, -slabThickness, 0),
+    isStone ? "stone" : "wood",
+  );
   builder.finish("Slab", house);
+  builder.triangles(
+    wall,
+    shell(walls, 0, height, cuts, unit, width, depth),
+    "wall",
+  );
+  builder.finish("Walls", house);
+  builder.triangles(wall, surface(trim, 0, 0.095));
+  builder.finish("Baseboards", house);
+  for (const {
+    item: o,
+    rect: [left, top, w, d],
+  } of cuts) {
+    const x = (left + w / 2) * unit - width / 2,
+      z = (top + d / 2) * unit - depth / 2;
+    const vertical = o.turn % 2;
+    buildOpening(
+      builder,
+      palette,
+      doors,
+      o,
+      x,
+      z,
+      (vertical ? d : w) * unit,
+      (vertical ? w : d) * unit,
+      height,
+    );
+    if (o.kind === "Door" && !vertical && Math.abs(z - site.front) < 0.38)
+      site.entry = x;
+  }
+  builder.finish("Frames", house);
   const materialBatches = new Map<string, Batch>();
   for (const o of edits) {
-    let [a, b] = dimensions(o);
-    let x = o.x * unit - width / 2,
+    if (opening(o)) continue;
+    const [a, b] = dimensions(o);
+    const x = o.x * unit - width / 2,
       z = o.y * unit - depth / 2;
     const name = o.kind.replaceAll(" ", "_");
     const batch = materialBatches.get(name) ?? new Batch(palette);
     materialBatches.set(name, batch);
+    if (o.kind === "Stairs") {
+      buildStair(batch, o, x, z, height, connected);
+      const { warning } = stairFlight(o, height, connected);
+      if (warning) warnings.add(warning);
+      continue;
+    }
     detail(batch, o.kind, x, z, o.turn, a, b, height);
-    if (opening(o)) {
-      const area = aperture(plan, o, unit);
-      paint(cut, area, true);
-      x = (area[0] + area[2] * 0.5) * unit - width / 2;
-      z = (area[1] + area[3] * 0.5) * unit - depth / 2;
-      a = area[o.turn % 2 ? 3 : 2] * unit;
-      b = area[o.turn % 2 ? 2 : 3] * unit;
-      if (
-        o.kind === "Door" &&
-        o.turn % 2 === 0 &&
-        Math.abs(z - site.front) < 0.38
-      )
-        site.entry = x;
-    } else if (o.kind !== "Rug") blockers.push(bounds(o, unit));
+    if (o.kind !== "Rug") blockers.push(bounds(o, unit));
     for (const [c, u, v, r, w, h, d, round] of parts(o.kind, height)) {
-      const glass =
-        c === "#9cc2c8" && (isWindow(o.kind) || o.kind === "Shower");
-      const panel = opening(o) && c === "#fcfaf4";
-      const leaf = o.kind === "Door" && (c === oak || w === 0.04);
+      const glass = c === "#9cc2c8" && o.kind === "Shower";
       const plush =
         ["Sofa", "Armchair", "Bed"].includes(o.kind) &&
-        c !== oak &&
+        c !== "#a16c47" &&
         c !== "#403c35";
-      const color = panel ? wall : o.kind === "Timber screen" ? "#b78559" : c;
-      const surface = panel
-        ? "wall"
-        : glass
-          ? "glass"
-          : plush
-            ? "cloth"
-            : objectFinish(o.kind, c);
+      const color = o.kind === "Timber screen" ? "#b78559" : c;
+      const surface = glass
+        ? "glass"
+        : plush
+          ? "cloth"
+          : objectFinish(o.kind, c);
       const vehicle = o.kind === "Car" || o.kind === "SUV";
       const g =
         vehicle && c === "#25282c"
@@ -226,12 +249,10 @@ function buildLevel(
               ? new T.CylinderGeometry(0.5, 0.45, 1, 16).scale(a * w, h, b * d)
               : plush || o.kind === "Bath"
                 ? new RoundedBoxGeometry(a * w, h, b * d, 3, 0.075)
-                : !opening(o) &&
-                    Math.min(a * w, h, b * d) > 0.035 &&
+                : Math.min(a * w, h, b * d) > 0.035 &&
                     ![
                       "Timber screen",
                       "Limestone panel",
-                      "Stairs",
                       "Beam",
                       "Column",
                     ].includes(o.kind)
@@ -246,43 +267,30 @@ function buildLevel(
           surface === "cloth" ? 0.48 : 1.6,
           surface === "grain" && h > a * w,
         );
-      (leaf ? builder : batch).put(g, color, surface);
+      batch.put(g, color, surface);
     }
   }
-  builder.finish("Door_leaf", doors);
+
   for (const [name, batch] of materialBatches) batch.finish(name, house);
-  const walls = solids(cut);
-  for (const [x, y, w, h] of walls) {
-    const centerX = (x + w / 2) * unit - width / 2;
-    const centerZ = (y + h / 2) * unit - depth / 2;
-    builder.block(
-      wall,
-      centerX,
-      0,
-      centerZ,
-      w * unit,
-      height,
-      h * unit,
-      "wall",
-    );
-    // Follow the cut wall runs so trim stops at door openings.
-    builder.block(
-      wall,
-      centerX,
-      0,
-      centerZ,
-      w * unit + 0.026,
-      0.095,
-      h * unit + 0.026,
-    );
-  }
-  builder.finish("Walls", house);
   wallShadows(house, height);
-  contactShadows(house, width, depth, unit, walls, blockers);
+  contactShadows(house, width, depth, unit, layout.standing, blockers);
   // A pitched roof only makes sense over a simple rectangle.
-  const pitched = roof === "Gable" && coverage > 0.975 && D < 28 && closed;
-  if (walls.length) {
-    if (pitched) {
+  const rectangular = coverage > 1 - 1e-7;
+  const pitched =
+    !connected && roof === "Gable" && rectangular && D < 28 && closed;
+  if (walls.length && (closed || plan.floor)) {
+    if (connected) {
+      // Walk previews isolate one storey. Keep its intermediate ceiling
+      // open at the same stair positions as the upper slab in the full stack.
+      const wells = edits
+        .filter((o) => o.kind === "Stairs")
+        .map((o) => stairVoid(o, unit));
+      builder.triangles(
+        wall,
+        surface(region(support, wells), height, height + slabThickness),
+        "wall",
+      );
+    } else if (pitched) {
       const rise = Math.min(2.1, D * 0.19),
         angle = Math.atan2(rise, D * 0.5);
       const ridge = new T.Shape();
@@ -335,7 +343,7 @@ function buildLevel(
         0.085,
         0.22,
       );
-    } else if (coverage > 0.975) {
+    } else if (rectangular) {
       builder.block(
         "#a87349",
         cx,
@@ -360,7 +368,7 @@ function buildLevel(
       builder.block(
         "#a7a69e",
         cx,
-        height + 0.484,
+        height + 0.485,
         cz,
         W + 0.66,
         0.015,
@@ -368,52 +376,37 @@ function buildLevel(
         "stone",
       );
     } else {
-      for (const [x, y, w, h] of slab) {
-        builder.block(
-          graphite,
-          (x + w / 2) * unit - width / 2,
-          height,
-          (y + h / 2) * unit - depth / 2,
-          w * unit,
-          0.12,
-          h * unit,
-        );
-        builder.block(
-          wall,
-          (x + w / 2) * unit - width / 2,
-          height + 0.12,
-          (y + h / 2) * unit - depth / 2,
-          w * unit,
-          0.18,
-          h * unit,
-          "wall",
-        );
-      }
+      builder.triangles(graphite, surface(support, height, height + 0.12));
+      builder.triangles(
+        wall,
+        surface(support, height + 0.12, height + 0.3),
+        "wall",
+      );
     }
     builder.finish("Roof", covers);
   }
-  if (site.entry !== null && height > 2.22) {
+  if (!below && site.entry !== null && height > 2.22) {
     const ex = site.entry,
       front = site.front;
     const eave = Math.min(height - 0.12, 2.48);
     builder.block(
       "#b18860",
       ex,
-      eave - 0.075,
-      front + 0.66,
+      eave - 0.08,
+      front + 0.77,
       2.96,
       0.08,
-      1.55,
+      1.54,
       "wood",
     );
-    builder.block(graphite, ex, eave, front + 0.66, 3, 0.105, 1.57);
+    builder.block(graphite, ex, eave, front + 0.78, 3, 0.105, 1.56);
     builder.block(
       "#d4d2c6",
       ex,
-      -0.18,
-      front + 0.76,
+      -slabThickness,
+      front + 0.795,
       3.14,
-      0.18,
+      slabThickness,
       1.59,
       "stone",
     );
@@ -424,7 +417,7 @@ function buildLevel(
         0,
         front + 0.14 + i * 0.145,
         0.1,
-        eave - 0.07,
+        eave - 0.08,
         0.08,
         "grain",
       );
@@ -452,15 +445,15 @@ function buildLevel(
     }
     builder.finish("Canopy", porch);
   }
-  const collision = { ...cut, pixels: cut.pixels.slice() };
+  const collision = { ...plan, pixels: layout.collision };
   for (const o of edits) {
-    if (isWindow(o.kind)) paint(collision, aperture(plan, o, unit));
     if (!opening(o) && o.kind !== "Rug" && o.kind !== "Stairs")
       paint(collision, bounds(o, unit));
   }
   const start = (near?: { x: number; y: number }) =>
     walkStart(collision, mask, width, [], near);
   return {
+    warnings,
     house,
     doors,
     covers,
@@ -477,7 +470,8 @@ function buildLevel(
   };
 }
 export function buildHouse(design: Design, palette: Finishes, exterior = true) {
-  const list = exterior ? levels(design) : [design];
+  const stack = levels(design);
+  const list = exterior ? stack : [design];
   // An empty level is a drawing aid, not a full-site slab.
   while (list.length > 1) {
     const last = list[list.length - 1].plan;
@@ -489,11 +483,68 @@ export function buildHouse(design: Design, palette: Finishes, exterior = true) {
       break;
     list.pop();
   }
-  const base = buildLevel({ ...design, ...list[0] }, palette);
+  const index = exterior ? 0 : (design.active ?? 0);
+  const base = buildLevel(
+    { ...design, ...list[0] },
+    palette,
+    stack[index - 1]?.plan,
+    !!stack[index + 1],
+  );
+  const floorElevation = stack
+    .slice(0, index)
+    .reduce((sum, level) => sum + level.height + slabThickness, 0);
+  // Isolated upper floors still need the flight arriving at the opening.
+  // In the full building, the storey below already owns this geometry.
+  const lower = stack[index - 1];
+  const context = new T.Group();
+  if (lower?.plan.items?.some((o) => o.kind === "Stairs")) {
+    const flight = new Batch(palette);
+    for (const o of lower.plan.items ?? []) {
+      if (o.kind !== "Stairs") continue;
+      buildStair(
+        flight,
+        o,
+        o.x * base.unit - base.width / 2,
+        o.y * base.unit - base.depth / 2,
+        lower.height,
+        true,
+      );
+    }
+    flight.finish("Incoming_stairs", context);
+    // Include the landing seen through the stairwell, without adding another
+    // storey to the active-floor export or stretching the ground up to it.
+    const lowerLevel = structure(
+      lower.plan,
+      design.width,
+      lower.height,
+      stack[index - 2]?.plan,
+    );
+    flight.triangles(
+      lower.finish,
+      shell(
+        lowerLevel.floor,
+        -slabThickness,
+        0,
+        [],
+        base.unit,
+        base.width,
+        base.depth,
+      ),
+      lower.finish === floorColors[1] ? "stone" : "wood",
+    );
+    flight.finish("Lower_floor", context);
+    context.position.y = -lower.height - slabThickness;
+  }
   let elevation = list[0].height;
   for (let i = 1; i < list.length; i++) {
-    const upper = buildLevel({ ...design, ...list[i] }, palette);
-    elevation += 0.18;
+    const upper = buildLevel(
+      { ...design, ...list[i] },
+      palette,
+      list[i - 1].plan,
+      !!list[i + 1],
+    );
+    upper.warnings.forEach((message) => base.warnings.add(message));
+    elevation += slabThickness;
     for (const group of [upper.house, upper.doors, upper.covers])
       group.position.y = elevation;
     upper.house.name = "Level " + (i + 1);
@@ -511,6 +562,6 @@ export function buildHouse(design: Design, palette: Finishes, exterior = true) {
     base.site.back = Math.min(base.site.back, upper.site.back);
     elevation += list[i].height;
   }
-  return { ...base, elevation };
+  return { ...base, elevation, floorElevation, context };
 }
 export type House = ReturnType<typeof buildHouse>;

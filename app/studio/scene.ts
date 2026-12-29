@@ -479,10 +479,12 @@ export function createScene(
       }
       landKey = nextKey;
     }
+    // The active floor is viewed at local y=0. Keep the ground at grade.
+    if (garden) garden.position.y = -model.floorElevation;
     // Capture the actual sky and planting only when the surroundings change.
     // Keep the building out of its own window reflections.
     if (renderer instanceof T.WebGLRenderer && garden && seeSky && hasWalls) {
-      const key = nextKey + evening;
+      const key = nextKey + evening + model.floorElevation;
       if (key !== reflectionKey) {
         glassProbe ??= new T.WebGLCubeRenderTarget(128, {
           type: T.HalfFloatType,
@@ -490,7 +492,13 @@ export function createScene(
         const probe = new T.CubeCamera(0.1, 1200, glassProbe);
         probe.position.set(mx, 1.65, mz);
         sky.position.copy(probe.position);
-        const hidden = [model.house, model.doors, model.covers, model.porch];
+        const hidden = [
+          model.house,
+          model.doors,
+          model.covers,
+          model.porch,
+          model.context,
+        ];
         const visibility = hidden.map((part) => part.visible);
         const obstacles = garden.children.map((part) => part.visible);
         try {
@@ -535,13 +543,20 @@ export function createScene(
           model.doors,
           model.covers,
           model.porch,
+          model.context,
         ]) {
           scene.remove(root);
           release(root);
         }
       }
       model = buildHouse(next, palette, view === "Exterior");
-      scene.add(model.house, model.doors, model.covers, model.porch);
+      scene.add(
+        model.house,
+        model.doors,
+        model.covers,
+        model.porch,
+        model.context,
+      );
       design = next;
     }
     atmosphere();
@@ -553,6 +568,7 @@ export function createScene(
       });
     return {
       hasWalls: model?.hasWalls,
+      warning: model && [...model.warnings].join(" "),
       closed: model?.closed,
       pitched: model?.pitched,
       webgl,
