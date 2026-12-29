@@ -36,7 +36,14 @@ import type { Position } from "./footprint";
 
 type Point = [number, number];
 type Tool =
-  "Select" | "Wall" | "Room" | "Floor" | "Void" | "Erase" | "Add" | "Pan";
+  | "Select"
+  | "Wall"
+  | "Room"
+  | "Floor"
+  | "Void"
+  | "Erase"
+  | "Add"
+  | "Pan";
 type Props = {
   design: Design;
   commit: (plan: Plan) => void;
@@ -57,6 +64,12 @@ export function Editor({
   const { plan, width, height } = design;
   const { w, h, source } = plan;
   const unit = width / w;
+  const rasterScale = Math.min(3, 3072 / Math.max(w, h));
+  const maxZoom = Math.max(
+    5,
+    Math.min(50, Math.ceil((Math.max(w, h) * unit) / 6)),
+  );
+  const snapSize = Math.max(0.1, unit);
   const [mode, setMode] = useState<Tool>(() =>
     !plan.pixels.includes(1) && !plan.items?.length ? "Room" : "Select",
   );
@@ -95,7 +108,7 @@ export function Editor({
     setMode("Select");
   }
   function scale(next: number) {
-    setZoom(Math.min(5, Math.max(1, next)));
+    setZoom(Math.min(maxZoom, Math.max(1, next)));
     if (next <= 1) {
       setPan({ x: 0, y: 0 });
       if (mode === "Pan") tool("Select");
@@ -139,7 +152,10 @@ export function Editor({
     const r = e.currentTarget.getBoundingClientRect();
     const snapGrid = (p: number, limit: number) =>
       grid && mode !== "Select"
-        ? Math.min(limit - 1, Math.round(Math.round(p * unit * 10) / 10 / unit))
+        ? Math.min(
+            limit - 1,
+            Math.round((Math.round((p * unit) / snapSize) * snapSize) / unit),
+          )
         : p;
     const raw: Point = [
       Math.max(
@@ -293,7 +309,7 @@ export function Editor({
         ))}
         <button
           aria-label="Snap to grid"
-          title="Snap to 10 cm grid"
+          title={`Snap to ${Math.round(snapSize * 100)} cm grid`}
           aria-pressed={grid}
           onClick={() => setGrid(!grid)}
         >
@@ -345,15 +361,16 @@ export function Editor({
           </>
         ) : (
           <span>
-            {grid ? "10 cm snap" : "Free"} · {width} × {(h * unit).toFixed(2)} m
+            {grid ? Math.round(snapSize * 100) + " cm snap" : "Free"} ·{" "}
+            {+width.toFixed(2)} × {(h * unit).toFixed(2)} m
           </span>
         )}
       </div>
       <div className="paper">
         <canvas
           ref={canvas}
-          width={w * 3}
-          height={h * 3}
+          width={Math.round(w * rasterScale)}
+          height={Math.round(h * rasterScale)}
           style={{
             transform:
               "translate(" + pan.x + "px," + pan.y + "px) scale(" + zoom + ")",
@@ -369,7 +386,9 @@ export function Editor({
           <button
             disabled={zoom === 1}
             aria-label="Zoom out plan"
-            onClick={() => scale(zoom - 0.5)}
+            onClick={() =>
+              scale(zoom > 5 ? Math.max(5, zoom / 1.5) : zoom - 0.5)
+            }
           >
             <Minus />
           </button>
@@ -377,9 +396,9 @@ export function Editor({
             {zoom === 1 ? "100%" : <Maximize2 />}
           </button>
           <button
-            disabled={zoom >= 5}
+            disabled={zoom >= maxZoom}
             aria-label="Zoom in plan"
-            onClick={() => scale(zoom + 0.5)}
+            onClick={() => scale(zoom >= 5 ? zoom * 1.5 : zoom + 0.5)}
           >
             <Plus />
           </button>

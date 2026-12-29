@@ -111,7 +111,7 @@ export function renderPlan(
       ctx.fillRect(...box);
   }
   if (grid) {
-    const step = Math.max(0.1 / unit, 2);
+    const step = Math.max(0.1 / unit, 1);
     for (let i = 0; i * step < w; i++) {
       ctx.fillStyle = i % 10 ? "#395e5110" : "#395e5130";
       ctx.fillRect(i * step, 0, 0.45, h);

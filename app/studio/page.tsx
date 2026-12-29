@@ -25,7 +25,7 @@ import {
   Minimize,
   House,
 } from "lucide-react";
-import { levels, focus, resize, emptyPlan } from "./levels";
+import { levels, focus, resize, emptyPlan, lotGrid, expandLot } from "./levels";
 import { example } from "./plan";
 import { furnished } from "./objects";
 import { Editor } from "./editor";
@@ -104,6 +104,114 @@ function Measurement({
   );
 }
 
+function LotSize({
+  current,
+  apply,
+}: {
+  current?: [number, number];
+  apply: (width: number, depth: number) => void;
+}) {
+  const [w, setW] = useState(String(current?.[0] ?? 12));
+  const [d, setD] = useState(
+    String(current ? Math.ceil((current[1] - 1e-8) * 1000) / 1000 : 9),
+  );
+  const [area, setArea] = useState<string | null>(null);
+  const width = +w,
+    depth = +d;
+  const valid = [width, depth].every((n) => n >= 1 && n <= 400);
+  const grid = valid ? lotGrid(width, depth) : null;
+  const smaller = current && (width < current[0] || depth + 1e-8 < current[1]);
+  const same =
+    current && width === current[0] && Math.abs(depth - current[1]) < 0.001;
+  function hectares(value: string) {
+    setArea(value);
+    const side =
+      +value > 0 ? String(+Math.sqrt(+value * 10000).toFixed(6)) : "";
+    setW(side);
+    setD(side);
+  }
+  return (
+    <form
+      className="lotForm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && !smaller && !same) apply(width, depth);
+      }}
+    >
+      <label>
+        Area (ha)
+        <input
+          type="number"
+          step="any"
+          inputMode="decimal"
+          value={area ?? +((width * depth) / 10000).toFixed(6)}
+          onChange={(e) => hectares(e.target.value)}
+        />
+      </label>
+      <div className="lotPresets">
+        {[0.1, 0.5, 1, 2].map((ha) => (
+          <button key={ha} type="button" onClick={() => hectares(String(ha))}>
+            {ha} ha
+          </button>
+        ))}
+      </div>
+      <p>
+        Entering hectares makes a square lot. For a rectangle, set both sides
+        below.
+      </p>
+      <div className="lotSides">
+        <label>
+          Width (m)
+          <input
+            type="number"
+            step="any"
+            inputMode="decimal"
+            value={w}
+            onChange={(e) => {
+              setW(e.target.value);
+              setArea(null);
+            }}
+          />
+        </label>
+        <label>
+          Depth (m)
+          <input
+            type="number"
+            step="any"
+            inputMode="decimal"
+            value={d}
+            onChange={(e) => {
+              setD(e.target.value);
+              setArea(null);
+            }}
+          />
+        </label>
+      </div>
+      <output aria-live="polite">
+        {!grid
+          ? "Each side must be 1–400 m (up to 16 ha)."
+          : smaller
+            ? "Keep both sides at least as large as the current lot."
+            : (width * grid.h * grid.unit).toLocaleString("en-US", {
+                maximumFractionDigits: 2,
+              }) +
+              " m² · " +
+              +(grid.unit * 100).toFixed(2) +
+              " cm grid"}
+      </output>
+      {current && (
+        <p>
+          Expands all floors around the centre. Walls snap to the new grid.
+          Furniture keeps its size.
+        </p>
+      )}
+      <button className="primary" disabled={!valid || !!smaller || !!same}>
+        {current ? "Expand lot" : "Create plan"}
+      </button>
+    </form>
+  );
+}
+
 function Modal({
   close,
   title,
@@ -141,7 +249,9 @@ export default function Studio() {
   const [project, setProject] = useState(sample);
   const [past, history] = useState<Project[]>([]);
   const [future, forward] = useState<Project[]>([]);
-  const [menu, showMenu] = useState<"project" | "export" | null>(null);
+  const [menu, showMenu] = useState<
+    "project" | "export" | "new" | "lot" | null
+  >(null);
   const [error, setError] = useState("");
   const [exporting, busy] = useState(false);
   const [marker, mark] = useState<Marker | null>(null);
@@ -178,14 +288,17 @@ export default function Studio() {
   const { plan, width, height, finish, wall, roof } = project;
   const list = levels(project),
     active = project.active ?? 0;
-  function newPlan() {
+  const depth = (width * plan.h) / plan.w;
+  function newPlan(width: number, depth: number) {
+    const { w, h } = lotGrid(width, depth);
     replace(
       {
         ...sample(),
         height: 2.8,
         title: "Untitled plan",
         revision: (project.revision ?? 0) + 1,
-        plan: emptyPlan(plan),
+        width,
+        plan: { w, h, pixels: new Uint8Array(w * h) },
       },
       "Interior",
     );
@@ -279,7 +392,7 @@ export default function Studio() {
         </button>
         <button
           className="newPlan"
-          onClick={newPlan}
+          onClick={() => showMenu("new")}
           aria-label="New blank plan"
           title="New blank plan"
         >
@@ -317,8 +430,12 @@ export default function Studio() {
               {project.title === "Garden House" ? "Sample" : "Project"}
             </button>
             <button
-              aria-label={fullPlan ? "Exit fullscreen" : "Fullscreen floor plan"}
-              title={fullPlan ? "Exit fullscreen (Esc)" : "Fullscreen floor plan"}
+              aria-label={
+                fullPlan ? "Exit fullscreen" : "Fullscreen floor plan"
+              }
+              title={
+                fullPlan ? "Exit fullscreen (Esc)" : "Fullscreen floor plan"
+              }
               onClick={togglePlan}
             >
               {fullPlan ? <Minimize /> : <Maximize />}
@@ -395,16 +512,23 @@ export default function Studio() {
             undo={past.length ? undo : undefined}
             redo={future.length ? redo : undefined}
           />
+          <button className="lotSize" onClick={() => showMenu("lot")}>
+            <SquareDashed /> Lot size
+            <span>
+              {+width.toFixed(2)} × {+depth.toFixed(2)} m ·{" "}
+              {+((width * depth) / 10000).toFixed(6)} ha
+            </span>
+          </button>
           <div className="dimensions">
-            <label>
+            <label title="Scales rooms and furniture together. Use Lot size to add empty land.">
               <span>
                 <MoveHorizontal />
-                Plan width
+                Scale width
               </span>
               <Measurement
                 label="Plan width"
-                value={width}
-                max={Math.min(80, (120 * plan.w) / plan.h)}
+                value={+width.toFixed(3)}
+                max={Math.min(400, (400 * plan.w) / plan.h)}
                 change={(n) =>
                   commit({
                     ...project,
@@ -491,15 +615,39 @@ export default function Studio() {
           />
         </section>
       </div>
+      {menu === "new" && (
+        <Modal title="New plan" close={() => showMenu(null)}>
+          <LotSize apply={newPlan} />
+        </Modal>
+      )}
+      {menu === "lot" && (
+        <Modal title="Lot size" close={() => showMenu(null)}>
+          <LotSize
+            current={[width, depth]}
+            apply={(w, d) => {
+              commit({
+                ...project,
+                width: w,
+                ...focus(expandLot(list, width, w, d), active),
+              });
+              showMenu(null);
+            }}
+          />
+        </Modal>
+      )}
       {menu === "project" && (
         <Modal title="Project" close={() => showMenu(null)}>
           <button onClick={() => replace(sample(), "Exterior")}>
             <House />
             Open Garden House sample
           </button>
-          <button onClick={newPlan}>
+          <button onClick={() => showMenu("new")}>
             <SquareDashed />
             New blank plan
+          </button>
+          <button onClick={() => showMenu("lot")}>
+            <SquareDashed />
+            Expand lot
           </button>
           <button
             onClick={() => {

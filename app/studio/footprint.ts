@@ -76,9 +76,8 @@ export function footprint(plan: Plan, metres: number) {
     bottom = Math.max(bottom, y);
   }
   // A drawing with no closed perimeter needs a usable rectangular work surface.
-  const closed =
-    interior >
-    Math.max(w * h * 0.03, (right - left + 1) * (bottom - top + 1) * 0.23);
+  // Empty land around the building shouldn't change whether a room is closed.
+  const closed = interior > (right - left + 1) * (bottom - top + 1) * 0.23;
   if (plan.floor) {
     left = w;
     top = h;

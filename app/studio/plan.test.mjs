@@ -1,4 +1,12 @@
-import { drawArea, emptyPlan, levels, focus, resize } from "./levels.ts";
+import {
+  drawArea,
+  emptyPlan,
+  levels,
+  focus,
+  resize,
+  lotGrid,
+  expandLot,
+} from "./levels.ts";
 import { estimateTilt } from "./sheet.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,6 +23,24 @@ import {
   snap,
 } from "./objects.ts";
 import { footprint, walkStart } from "./footprint.ts";
+
+test("hectare lots bound memory and preserve the house on every floor", () => {
+  assert.deepEqual(lotGrid(100, 100), { w: 2000, h: 2000, unit: 0.05 });
+  assert.equal(lotGrid(400, 400).w, 2000);
+  assert.throws(() => lotGrid(0, 100));
+  assert.throws(() => lotGrid(401, 100));
+  const plan = furnished(example());
+  const upper = emptyPlan(plan);
+  upper.floor = plan.pixels.slice();
+  const [ground, next] = expandLot([{ plan }, { plan: upper }], 12, 100, 100);
+  const site = footprint(ground.plan, 100);
+  assert.equal(site.closed, true);
+  assert.deepEqual(site.rect, [880, 910, 240, 180]);
+  assert.deepEqual(next.plan.floor, ground.plan.pixels);
+  assert.equal(ground.plan.items[0].scale, plan.items[0].scale);
+  assert.equal(plan.w, 400);
+  assert.throws(() => expandLot([{ plan }], 12, 11, 10));
+});
 
 test("boxes cover each wall pixel exactly once after cutting an opening", () => {
   const plan = example();
@@ -191,7 +217,10 @@ test("Garden House furniture clears the walls and other furniture", () => {
   const plan = furnished(example());
   const occupied = plan.pixels.slice();
   for (const o of plan.items) {
-    if (opening(o) || ["Rug", "Timber screen", "Limestone panel"].includes(o.kind))
+    if (
+      opening(o) ||
+      ["Rug", "Timber screen", "Limestone panel"].includes(o.kind)
+    )
       continue;
     const [x, y, w, h] = bounds(o, 12 / plan.w);
     assert.ok(x >= 0 && y >= 0 && x + w <= plan.w && y + h <= plan.h, o.kind);

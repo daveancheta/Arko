@@ -1192,6 +1192,60 @@
 .panelHeading h1 {
   margin-right: auto;
 }
+.studio .lotSize {
+  display: flex;
+  align-items: center;
+  margin-top: 14px;
+  background: var(--soft);
+  color: var(--accent);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.lotSize span {
+  margin-left: auto;
+}
+.studio[data-full-plan="true"] .lotSize {
+  display: none;
+}
+.lotForm, .lotForm label {
+  display: grid;
+  gap: 8px;
+}
+.lotForm {
+  gap: 14px;
+}
+.lotForm label {
+  min-width: 0;
+  font-weight: 500;
+}
+.studio .lotForm input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 16px;
+}
+.lotSides, .lotPresets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.lotPresets {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.studio .lotPresets button {
+  background: var(--soft);
+  color: var(--accent);
+  padding: 0;
+}
+.menuDialog .lotForm p {
+  margin: 0;
+  font-size: 13px;
+}
+.lotForm output {
+  color: var(--accent);
+  font-weight: 500;
+}
 .studio[data-full-plan="true"] > header,
 .studio[data-full-plan="true"] .mobileTabs,
 .studio[data-full-plan="true"] .scene,

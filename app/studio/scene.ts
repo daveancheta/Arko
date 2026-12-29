@@ -379,6 +379,8 @@ export function createScene(
           );
         }
     controls.maxDistance = Math.max(120, distance * 2.2);
+    camera.far = Math.max(1200, controls.maxDistance + width + depth);
+    camera.updateProjectionMatrix();
     camera.position.copy(controls.target).addScaledVector(direction, distance);
     controls.update();
     schedule();
