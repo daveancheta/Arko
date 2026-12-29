@@ -107,8 +107,8 @@ export default function Viewer({
       </div>
       <button
         className="expand floating"
-        title={expanded ? "Exit expanded view" : "Expand view"}
-        aria-label={expanded ? "Exit expanded view" : "Expand view"}
+        title={expanded ? "Exit fullscreen (Esc)" : "Fullscreen 3D view"}
+        aria-label={expanded ? "Exit fullscreen" : "Fullscreen 3D view"}
         onClick={expand}
       >
         {expanded ? <Minimize /> : <Maximize />}

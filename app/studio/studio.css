@@ -119,6 +119,7 @@
   grid-template-columns: clamp(340px, 29vw, 490px) minmax(0, 1fr);
 }
 .mobileTabs,
+.studio[data-expanded="true"] > header,
 .studio[data-expanded="true"] .draft,
 .studio[data-expanded="true"] .mobileTabs {
   display: none;

@@ -147,14 +147,22 @@ export default function Studio() {
   const [marker, mark] = useState<Marker | null>(null);
   const [expanded, expand] = useState(false);
   const draft = useRef<HTMLElement>(null);
+  const scene = useRef<HTMLElement>(null);
   const [fullPlan, setFullPlan] = useState(false);
-  function closePlan() {
+  function closeFullscreen() {
+    expand(false);
     setFullPlan(false);
-    if (document.fullscreenElement === draft.current && draft.current)
+    const active = document.fullscreenElement;
+    if (active && (active === draft.current || active === scene.current))
       void document.exitFullscreen();
   }
+  function toggleScene() {
+    if (expanded) return closeFullscreen();
+    expand(true);
+    void scene.current?.requestFullscreen?.().catch(() => {});
+  }
   function togglePlan() {
-    if (fullPlan) return closePlan();
+    if (fullPlan) return closeFullscreen();
     showTab("plan");
     setFullPlan(true);
     // Keep the viewport layout when native fullscreen is unavailable.
@@ -234,11 +242,11 @@ export default function Studio() {
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
-        expand(false);
-        closePlan();
+        closeFullscreen();
       }
     }
     function syncFullscreen() {
+      expand(document.fullscreenElement === scene.current);
       setFullPlan(document.fullscreenElement === draft.current);
     }
     window.addEventListener("keydown", escape);
@@ -379,7 +387,7 @@ export default function Studio() {
             marker={options.view === "Walk" ? marker : null}
             relocate={(pos) => {
               api.current?.walkTo(pos);
-              if (fullPlan) closePlan();
+              if (fullPlan) closeFullscreen();
               showTab("model");
             }}
             commit={(plan) => commit({ ...project, plan })}
@@ -470,7 +478,7 @@ export default function Studio() {
             </div>
           </div>
         </aside>
-        <section className="scene" aria-label="3D preview">
+        <section className="scene" aria-label="3D preview" ref={scene}>
           <Viewer
             sceneRef={api}
             design={project}
@@ -478,7 +486,7 @@ export default function Studio() {
             set={setOptions}
             onMarker={mark}
             expanded={expanded}
-            expand={() => expand(!expanded)}
+            expand={toggleScene}
           />
         </section>
       </div>
