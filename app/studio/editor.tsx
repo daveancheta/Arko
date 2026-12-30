@@ -17,6 +17,7 @@ import {
   Maximize2,
   Copy,
   ChevronDown,
+  WandSparkles,
 } from "lucide-react";
 import { drawArea, editWalls } from "./levels";
 import { gridCoordinate, strokeRect, wallRects } from "./measured";
@@ -24,6 +25,7 @@ import { fitOpening } from "./architecture";
 import { stairFlight } from "./stairs";
 import type { Rect, Plan } from "./plan";
 import { Catalog, groups } from "./catalog";
+import { FurnishDialog } from "./furnish-dialog";
 import {
   dimensions,
   snap,
@@ -51,7 +53,7 @@ type Tool =
   | "Pan";
 type Props = {
   design: Design;
-  commit: (plan: Plan) => void;
+  commit: (plan: Plan, revealInterior?: boolean) => void;
   undo?: () => void;
   redo?: () => void;
   marker: Marker | null;
@@ -93,6 +95,7 @@ export function Editor({
   const items = plan.items ?? [];
   const current = items[selected];
   const [grid, setGrid] = useState(true);
+  const [furnishing, setFurnishing] = useState(false);
   const area = mode === "Floor" || mode === "Room" || mode === "Void";
   const lower = design.others?.[(design.active ?? 0) - 1];
   const connected = (design.active ?? 0) < (design.others?.length ?? 0);
@@ -391,7 +394,29 @@ export function Editor({
             {(h * unit).toFixed(2)} m
           </span>
         )}
+        <button
+          className="furnishOpen"
+          aria-haspopup="dialog"
+          onClick={() => setFurnishing(true)}
+        >
+          <WandSparkles />
+          Furnish
+        </button>
       </div>
+      {furnishing && (
+        <FurnishDialog
+          plan={plan}
+          width={width}
+          height={height}
+          below={lower?.plan}
+          close={() => setFurnishing(false)}
+          apply={(next) => {
+            setFurnishing(false);
+            tool("Select");
+            commit(next, true);
+          }}
+        />
+      )}
       <div className="paper">
         <canvas
           ref={canvas}

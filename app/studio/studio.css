@@ -1207,6 +1207,7 @@
 .studio .drawMode {
   font-size: 12px;
   justify-content: space-between;
+  flex-wrap: wrap;
   color: var(--muted);
   padding: 5px 0;
   min-height: 35px;
@@ -1414,5 +1415,175 @@
   .studio[data-full-plan="true"] .editBar button {
     flex-direction: row;
     font-size: 13px;
+  }
+}
+
+.studio .drawMode .furnishOpen {
+  background: #e5eee7;
+  padding: 0 9px;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.studio .drawMode .furnishOpen:hover {
+  background: #d5e5da;
+}
+.studio .furnishOpen svg {
+  width: 14px;
+}
+.studio dialog.furnishDialog {
+  width: min(94vw, 850px);
+  max-width: 94vw;
+  margin: auto;
+  background: white;
+  padding: 22px 24px;
+}
+.studio .furnishDialog > p {
+  margin: 4px 0 18px;
+}
+.furnishBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 18px;
+}
+.furnishPreview {
+  border-radius: 12px;
+  background: radial-gradient(#dfe5dd 0.8px, transparent 1px) 0 0 / 14px 14px #f3f5f0;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: clamp(290px, 51dvh, 450px);
+  padding-bottom: 13px;
+}
+.furnishPreview canvas {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+}
+.furnishPreview > div {
+  display: flex;
+  padding: 3px;
+  background: white;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.studio .furnishPreview button {
+  font-size: 13px;
+  min-height: 31px;
+  padding: 0 14px;
+}
+.roomList {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  max-height: clamp(290px, 51dvh, 450px);
+}
+.roomList label {
+  position: relative;
+  border-radius: 10px;
+  padding: 12px 10px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+}
+.roomList label:is([data-active="true"], :focus-within) {
+  background: var(--soft);
+}
+.roomList b {
+  color: white;
+  background: var(--accent);
+  font-size: 12px;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.roomList span {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.studio .roomList select {
+  appearance: none;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 22px;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.roomList select:focus-visible {
+  border-radius: 4px;
+}
+.roomList small {
+  font-size: 13px;
+  color: var(--muted);
+  border: 0;
+  padding: 0;
+  letter-spacing: normal;
+}
+.roomList small[data-added="true"] {
+  color: var(--accent);
+}
+.roomList svg {
+  pointer-events: none;
+  position: absolute;
+  right: 10px;
+  color: var(--muted);
+}
+.furnishActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+.furnishActions span {
+  flex: 1;
+  color: var(--muted);
+}
+.furnishEmpty {
+  text-align: center;
+  padding: 40px 0;
+}
+.studio .furnishEmpty svg {
+  display: inline;
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+}
+.furnishEmpty h3 {
+  margin: 15px 0 6px;
+}
+.studio .furnishEmpty p {
+  max-width: 32ch;
+  margin: 0 auto 20px;
+}
+@media (max-width: 700px) {
+  .studio dialog.furnishDialog {
+    padding: 15px;
+  }
+  .furnishBody {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .furnishPreview {
+    height: max(224px, 34dvh);
+  }
+  .roomList {
+    max-height: max(124px, 30dvh);
+  }
+  .roomList label {
+    padding: 7px;
+  }
+  .furnishActions {
+    margin-top: 12px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .furnishActions span:not(:empty) {
+    flex-basis: 100%;
+    text-align: right;
   }
 }

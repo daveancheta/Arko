@@ -223,6 +223,31 @@ export function detail(
     cylinder(ink, u, base, v, 0.042, 0.14, 0.155);
     cylinder("#ffdb91", u, base - 0.012, v, 0.13, 0.012, 0.13, "lit");
   }
+  function books(u: number, y: number, v: number) {
+    for (const [i, color] of ["#805c43", "#ebe0c9", "#577169"].entries()) {
+      const w = 0.27 - 0.018 * i;
+      block(
+        color,
+        u + i * 0.008,
+        y + i * 0.036,
+        v,
+        w,
+        0.036,
+        0.19,
+        0.004,
+        "cloth",
+      );
+      block(
+        ivory,
+        u + i * 0.008,
+        y + i * 0.036 + 0.006,
+        v + 0.095,
+        w - 0.012,
+        0.024,
+        0.002,
+      );
+    }
+  }
   if (
     kind === "Island" ||
     kind === "Counter" ||
@@ -246,7 +271,25 @@ export function detail(
       );
       block(ink, u, h - 0.12, b * 0.505 + 0.022, 0.11, 0.018, 0.022);
     }
-    if (kind === "Island") {
+    if (kind === "Counter" && a >= 0.8 && b >= 0.42) {
+      // Two lidded stoneware jars at the back of the worktop.
+      for (const [u, h] of [
+        [-0.12, 0.17],
+        [0.055, 0.12],
+      ]) {
+        cylinder(ivory, u, 0.92, -b * 0.26, 0.073, h, 0.074, "ceramic");
+        cylinder(
+          "#b2865c",
+          u,
+          0.92 + h,
+          -b * 0.26,
+          0.075,
+          0.018,
+          0.075,
+          "grain",
+        );
+      }
+    } else if (kind === "Island") {
       // Fluted oak on the seating side, inset between stone waterfall ends.
       const slats = Math.ceil(a / 0.045);
       for (let i = 0; i < slats; i++)
@@ -350,6 +393,32 @@ export function detail(
       "#bd906b",
       "cloth",
     );
+  } else if (kind === "Bookshelf" && a >= 0.68 && b >= 0.24) {
+    books(-a * 0.19, 0.4, 0);
+    books(a * 0.2, 1.12, 0);
+    for (const level of [2, 4]) {
+      for (let i = 0; i < 7; i++) {
+        const u = (level === 2 ? a * 0.18 : -a * 0.18) + (i - 3) * 0.039;
+        const color = ["#50665d", "#c89d77", ivory, ink][i % 4];
+        block(
+          color,
+          u,
+          level * 0.36 + 0.04,
+          0,
+          0.037,
+          0.22 + (i % 3) * 0.03,
+          0.18,
+          0,
+          "cloth",
+        );
+        block(brass, u, level * 0.36 + 0.08, 0.09, 0.032, 0.005, 0.002);
+      }
+    }
+    cylinder("#b28968", -0.18 * a, 0.76, 0, 0.056, 0.19, 0.092, "ceramic");
+  } else if (kind === "Desk" && a >= 1.12 && b >= 0.46) {
+    books(a * 0.33, 0.8, -b * 0.16);
+    block("#546a5c", -a * 0.34, 0.8, 0.01, 0.22, 0.024, 0.28, 0.008, "cloth");
+    block(brass, -a * 0.34 + 0.07, 0.824, 0.01, 0.01, 0.01, 0.14, 0.004);
   } else if (kind === "Dining table") {
     pendant(0, 0);
     cylinder("#ae8463", 0, 0.8, 0, 0.066, 0.206, 0.094, "ceramic");
@@ -378,6 +447,24 @@ export function detail(
     cylinder(brass, 0, 0.55, 0, 0.022, 0.24);
     cylinder(ivory, 0, 0.72, 0, 0.105, 0.21, 0.14, "lit");
   } else if (kind === "Vanity" && height >= 2.1) {
+    if (a >= 0.72 && b >= 0.35) {
+      const u = a * 0.37;
+      cylinder("#705743", u, 0.775, 0, 0.045, 0.135, 0.045, "ceramic");
+      cylinder(brass, u, 0.91, 0, 0.016, 0.034);
+      block(brass, u - 0.018, 0.944, 0, 0.064, 0.012, 0.02, 0.005);
+      for (const i of [0, 1])
+        block(
+          i ? ivory : "#91a296",
+          -u,
+          0.775 + i * 0.064,
+          0,
+          Math.min(a * 0.2, 0.24),
+          0.064,
+          0.28,
+          0.028,
+          "cloth",
+        );
+    }
     const radius = Math.min(a * 0.35, 0.46);
     for (const [r, offset, color] of [
       [radius, 0.03, brass],

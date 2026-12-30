@@ -502,7 +502,13 @@ export default function Studio() {
               if (fullPlan) closeFullscreen();
               showTab("model");
             }}
-            commit={(plan) => commit({ ...project, plan })}
+            commit={(plan, revealInterior) => {
+              commit({ ...project, plan });
+              if (revealInterior) {
+                setOptions({ ...options, view: "Interior" });
+                if (!fullPlan) showTab("model");
+              }
+            }}
             undo={past.length ? undo : undefined}
             redo={future.length ? redo : undefined}
           />
