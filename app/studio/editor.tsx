@@ -158,7 +158,6 @@ export function Editor({
         : drag,
       preview,
       erase,
-      marker,
       reference,
       grid,
       mode,
@@ -178,7 +177,6 @@ export function Editor({
     drag,
     preview,
     erase,
-    marker,
     reference,
     grid,
     mode,
@@ -429,6 +427,24 @@ export function Editor({
           onPointerUp={finish}
           onLostPointerCapture={cancel}
         />
+        {marker && (
+          <svg
+            className="walkMarker"
+            aria-hidden="true"
+            style={{
+              maxWidth: Math.round(w * rasterScale),
+              maxHeight: Math.round(h * rasterScale),
+            }}
+            viewBox={`0 0 ${w} ${h}`}
+          >
+            <g
+              transform={`translate(${w / 2 + (marker.x + pan.x - w / 2) * zoom} ${h / 2 + (marker.y + pan.y - h / 2) * zoom}) rotate(${(-marker.heading * 180) / Math.PI}) scale(${Math.max(h, w) / 400})`}
+            >
+              <path d="M0 0 -24 -38 H24 Z" fill="#0b7e673c" />
+              <circle r="7" fill="#086854" stroke="white" strokeWidth="2" />
+            </g>
+          </svg>
+        )}
         <div className="magnify">
           <button
             disabled={zoom === 1}

@@ -21,8 +21,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Scan,
+  DoorOpen,
+  DoorClosed,
 } from "lucide-react";
 import type { Design } from "./build";
+import type { DoorAction } from "./walk";
 import { defaultLighting } from "./lighting";
 import {
   createScene,
@@ -204,10 +207,11 @@ export default function Viewer({
   const host = useRef<HTMLDivElement>(null);
   const [message, status] = useState("");
   const [basic, setBasic] = useState(false);
+  const [door, setDoor] = useState<DoorAction>(null);
   const { view, setting } = options;
   const walking = view === "Walk";
   useEffect(() => {
-    const scene = createScene(host.current!, onMarker);
+    const scene = createScene(host.current!, onMarker, setDoor);
     sceneRef.current = scene;
     return () => {
       sceneRef.current = null;
@@ -364,11 +368,30 @@ export default function Viewer({
           ))}
         </div>
       )}
-      <div className="modelHint">
-        {walking
-          ? "Drag to look · WASD to move · Tap the plan to relocate"
-          : "Drag to orbit · Pinch or scroll to zoom"}
-      </div>
+      {walking && door ? (
+        door === "Step back" ? (
+          <div className="doorAction" role="status">
+            Step clear of the door
+          </div>
+        ) : (
+          <button
+            className="doorAction"
+            aria-label={door}
+            aria-keyshortcuts="E"
+            onClick={() => sceneRef.current?.toggleDoor()}
+          >
+            {door === "Open door" ? <DoorOpen /> : <DoorClosed />}
+            {door}
+            <kbd aria-hidden="true">E</kbd>
+          </button>
+        )
+      ) : (
+        <div className="modelHint">
+          {walking
+            ? "Drag to look · WASD to move · Tap doors or press E"
+            : "Drag to orbit · Pinch or scroll to zoom"}
+        </div>
+      )}
     </>
   );
 }

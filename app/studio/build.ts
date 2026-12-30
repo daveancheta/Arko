@@ -7,6 +7,7 @@ import { floorSurface } from "./floors";
 import { bounds, opening, parts, dimensions, type Kind } from "./objects";
 import { paint, type Plan, type Rect } from "./plan";
 import { walkStart } from "./footprint";
+import { walkSpace, type Door } from "./walk";
 import { region, shell } from "./architecture";
 import { structure } from "./structure";
 import { buildOpening } from "./joinery";
@@ -167,6 +168,7 @@ function buildLevel(
     doors = new T.Group(),
     porch = new T.Group();
   const builder = new Batch(palette);
+  const hinges: { door: Door; pivot: T.Group }[] = [];
   const blockers: Rect[] = [];
   const edits = plan.items ?? [];
   const graphite = "#373c3a";
@@ -193,7 +195,7 @@ function buildLevel(
     const x = (left + w / 2) * unit - width / 2,
       z = (top + d / 2) * unit - depth / 2;
     const vertical = o.turn % 2;
-    buildOpening(
+    const hinge = buildOpening(
       builder,
       palette,
       doors,
@@ -204,6 +206,7 @@ function buildLevel(
       (vertical ? w : d) * unit,
       height,
     );
+    if (hinge) hinges.push(hinge);
     if (o.kind === "Door")
       reserveExit(site, x, z, (vertical ? d : w) * unit, !!vertical);
   }
@@ -386,10 +389,12 @@ function buildLevel(
     }
     builder.finish("Roof", covers);
   }
+  let landing: Rect | undefined;
   if (!below && site.entry !== null && height > 2.22) {
     const ex = site.entry,
       front = site.front;
     const eave = Math.min(height - 0.12, 2.48);
+    landing = [ex - 1.57, front, 3.14, 1.59];
     builder.block(
       "#b18860",
       ex,
@@ -454,8 +459,7 @@ function buildLevel(
     if (!opening(o) && o.kind !== "Rug" && o.kind !== "Stairs")
       paint(collision, bounds(o, unit));
   }
-  const start = (near?: { x: number; y: number }) =>
-    walkStart(collision, mask, width, [], near);
+  const start = () => walkStart(collision, mask, width, []);
   return {
     lighting,
     warnings,
@@ -467,7 +471,8 @@ function buildLevel(
     closed,
     pitched,
     start,
-    collision,
+    hinges,
+    navigation: () => walkSpace(layout, plan, height, landing),
     unit,
     width,
     depth,

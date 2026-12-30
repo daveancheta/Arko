@@ -3,7 +3,6 @@ import { floorRects, wallRects } from "./measured";
 import { fitOpening } from "./architecture";
 import { stairFlight } from "./stairs";
 import { type Item, parts, opening, dimensions } from "./objects";
-import type { Marker } from "./scene";
 
 export function symbol(
   ctx: CanvasRenderingContext2D,
@@ -116,7 +115,6 @@ export function renderPlan(
   drag: Item | null,
   preview: Rect | null,
   erase: boolean,
-  marker: Marker | null,
   reference: number,
   grid = false,
   mode = "",
@@ -200,27 +198,5 @@ export function renderPlan(
           ? "#548c76"
           : "#548c7660";
     ctx.fillRect(...preview);
-  }
-  if (marker) {
-    ctx.save();
-    ctx.translate(marker.x, marker.y);
-    ctx.rotate(-marker.heading);
-    const s = Math.max(h, w) / (400 * zoom);
-    ctx.scale(s, s);
-    ctx.fillStyle = "#0b7e673c";
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-24, -38);
-    ctx.lineTo(24, -38);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#086854";
-    ctx.strokeStyle = "white";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 7, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
   }
 }

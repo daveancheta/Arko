@@ -7,12 +7,25 @@ import { Finishes } from "./materials";
 import { landscape, clearSightLines, type Landscape } from "./garden";
 import type { Position } from "./footprint";
 import { daylight, defaultLighting, type LightSettings } from "./lighting";
+import {
+  doorAngle,
+  eyeHeight,
+  nearbyDoor,
+  safeStart,
+  slide,
+  stride,
+  swingDoor,
+  type Door,
+  type DoorAction,
+  type Move,
+  type Space,
+} from "./walk";
 
 export type View = "Exterior" | "Interior" | "Walk";
 export type Options = LightSettings & { view: View; setting: Landscape };
 export type FileKind = "OBJ" | "GLB" | "PNG";
 export type Marker = Position & { heading: number };
-export type Move = "forward" | "left" | "right" | "back";
+export type { Move } from "./walk";
 export type SceneApi = ReturnType<typeof createScene>;
 
 function dome() {
@@ -102,6 +115,7 @@ function dome() {
 export function createScene(
   host: HTMLDivElement,
   onMarker: (m: Marker | null) => void,
+  onDoor: (action: DoorAction) => void,
 ) {
   const scene = new T.Scene(),
     sky = dome();
@@ -191,8 +205,15 @@ export function createScene(
   let frame = 0,
     disposed = false,
     top = false;
-  let look: { id: number; x: number; y: number } | null = null;
+  let look: { id: number; x: number; y: number; dragged: boolean } | null =
+    null;
   const held = new Set<Move>();
+  const taps = new Set<Move>();
+  const velocity = { x: 0, z: 0 };
+  let space: Space | undefined;
+  let leaves: Door[] = [];
+  let prompt: DoorAction = null;
+  let lastShadow = 0;
   let lastTick = 0;
   function draw() {
     if (disposed) return;
@@ -214,12 +235,47 @@ export function createScene(
   }
   function tick(time: number) {
     frame = 0;
-    if (view === "Walk" && held.size) {
-      const stride = Math.min(0.1, (time - lastTick) / 1000) * 2.35;
-      for (const dir of held) step(dir, stride);
+    if (view === "Walk" && model && space) {
+      // A slow frame can finish a hinge swing (it samples the whole arc).
+      // Cap walking separately to avoid jumping forward after a long stall.
+      const elapsed = Math.max(0, (time - lastTick) / 1000);
+      const dt = Math.min(0.12, elapsed);
       lastTick = time;
-      schedule();
+      let moving = false;
+      let changed = false;
+      for (const { door, pivot } of model.hinges) {
+        if (door.progress === Number(door.open)) continue;
+        if (swingDoor(door, camera.position, elapsed)) {
+          pivot.rotation.y = doorAngle(door);
+          changed = true;
+        }
+        if (!door.paused && door.progress !== Number(door.open)) moving = true;
+      }
+      if (changed && (!moving || time - lastShadow > 80)) {
+        lastShadow = time;
+        if (renderer instanceof T.WebGLRenderer)
+          renderer.shadowMap.needsUpdate = true;
+      }
+      // The browser's frame timestamp can precede a keydown. Keep the tap
+      // queued until we have time to integrate at least one movement step.
+      if (dt > 0 && (held.size || taps.size || velocity.x || velocity.z)) {
+        for (const key of held) taps.delete(key);
+        const input = taps.size ? new Set([...held, ...taps]) : held;
+        const delta = stride(
+          velocity,
+          input,
+          heading,
+          taps.size ? Math.max(0.075, dt) : dt,
+        );
+        taps.clear();
+        const { x, z } = camera.position;
+        slide(space, leaves, camera.position, delta.x, delta.z);
+        if (x !== camera.position.x || z !== camera.position.z) placeMarker();
+      }
+      if (moving || held.size || taps.size || velocity.x || velocity.z)
+        schedule();
     }
+    updatePrompt();
     draw();
   }
   function schedule() {
@@ -239,61 +295,78 @@ export function createScene(
       y: (camera.position.z + model.depth / 2) / model.unit,
       heading,
     });
-    schedule();
   }
   function walkTo(near?: Position) {
-    if (!model || !design || view !== "Walk") return;
-    const start = model.start(near);
-    camera.position.set(
-      (start.x + 0.5) * model.unit - model.width / 2,
-      Math.min(1.55, design.height * 0.67),
-      (start.y + 0.5) * model.unit - model.depth / 2,
-    );
+    if (!model || !design || view !== "Walk" || !space) return;
+    stop();
+    const preferred = near ?? model.start();
+    const half = near ? 0 : 0.5;
+    const position = safeStart(space, leaves, {
+      x: (preferred.x + half) * model.unit - model.width / 2,
+      z: (preferred.y + half) * model.unit - model.depth / 2,
+    });
+    if (!position) {
+      model.warnings.add("No clear walking space on this floor.");
+      const [x, z, w, d] = space.bounds;
+      camera.position.set(x + w / 2, eyeHeight(design.height), z + d / 2);
+      space = undefined;
+    } else
+      camera.position.set(position.x, eyeHeight(design.height), position.z);
     placeMarker();
-  }
-  function step(move: Move, amount: number) {
-    if (view !== "Walk" || !model) return;
-    const { collision: cut, unit, width, depth } = model;
-    const angle =
-      heading +
-      { forward: 0, left: Math.PI / 2, right: -Math.PI / 2, back: Math.PI }[
-        move
-      ];
-    const check = (x: number, z: number) => {
-      const px = Math.floor((x + width / 2) / unit),
-        py = Math.floor((z + depth / 2) / unit);
-      return (
-        px >= 0 &&
-        py >= 0 &&
-        px < cut.w &&
-        py < cut.h &&
-        !cut.pixels[py * cut.w + px]
-      );
-    };
-    const fits = (x: number, z: number) =>
-      check(x, z) &&
-      check(x + 0.065, z) &&
-      check(x - 0.065, z) &&
-      check(x, z + 0.065) &&
-      check(x, z - 0.065);
-    const n = Math.ceil(amount / Math.min(unit, 0.05));
-    const pos = camera.position;
-    for (let j = 0; j < n; j++) {
-      const x = pos.x - (Math.sin(angle) * amount) / n,
-        z = pos.z - (Math.cos(angle) * amount) / n;
-      if (fits(x, pos.z)) pos.x = x;
-      if (fits(pos.x, z)) pos.z = z;
-    }
-    placeMarker();
+    schedule();
   }
   function move(key: Move, down: boolean) {
-    if (view !== "Walk") return;
+    if (view !== "Walk" || !space) return;
     if (down) {
-      if (!held.size) lastTick = performance.now();
-      if (!held.has(key)) step(key, 0.085);
+      if (held.has(key)) return;
+      if (!frame) lastTick = performance.now();
       held.add(key);
-      schedule();
+      taps.add(key);
     } else held.delete(key);
+    schedule();
+  }
+  function activeDoor() {
+    if (view === "Walk" && space)
+      return nearbyDoor(space, leaves, camera.position, heading);
+  }
+  function updatePrompt() {
+    const door = activeDoor();
+    const action = !door
+      ? null
+      : door.paused
+        ? "Step back"
+        : door.open
+          ? "Close door"
+          : "Open door";
+    if (prompt !== action) {
+      prompt = action;
+      onDoor(action);
+    }
+  }
+  function toggleDoor(door = activeDoor()) {
+    if (!door) return;
+    door.open = !door.open;
+    door.paused = false;
+    if (!frame) lastTick = performance.now();
+    schedule();
+  }
+  function tapDoor(e: PointerEvent) {
+    if (!model || !space) return;
+    const rect = el.getBoundingClientRect();
+    const ray = new T.Raycaster();
+    ray.setFromCamera(
+      new T.Vector2(
+        (2 * (e.clientX - rect.left)) / rect.width - 1,
+        1 - (2 * (e.clientY - rect.top)) / rect.height,
+      ),
+      camera,
+    );
+    const [hit] = ray.intersectObject(model.doors, true);
+    const door = model.hinges.find(
+      ({ pivot }) => pivot === hit?.object.parent,
+    )?.door;
+    if (door && nearbyDoor(space, [door], camera.position, heading))
+      toggleDoor(door);
   }
   const directions: Record<string, Move> = {
     ArrowUp: "forward",
@@ -306,13 +379,15 @@ export function createScene(
     d: "right",
   };
   function key(e: KeyboardEvent) {
-    if (e.type === "keyup" && directions[e.key]) {
-      held.delete(directions[e.key]);
+    const input = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const dir = directions[input];
+    if (e.type === "keyup") {
+      if (dir) move(dir, false);
       return;
     }
     if (
       view !== "Walk" ||
-      !directions[e.key] ||
+      (!dir && input !== "e") ||
       e.ctrlKey ||
       e.metaKey ||
       e.altKey
@@ -325,19 +400,26 @@ export function createScene(
     )
       return;
     e.preventDefault();
-    move(directions[e.key], e.type === "keydown");
+    if (e.repeat) return;
+    if (input === "e") toggleDoor();
+    else move(dir, true);
   }
   function stop() {
     held.clear();
+    taps.clear();
+    velocity.x = velocity.z = 0;
     look = null;
   }
   function down(e: PointerEvent) {
-    if (view !== "Walk" || !e.isPrimary) return;
+    if (view !== "Walk" || look || e.button !== 0) return;
     el.setPointerCapture(e.pointerId);
-    look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    look = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false };
   }
   function turn(e: PointerEvent) {
     if (look?.id !== e.pointerId || view !== "Walk") return;
+    if (!look.dragged && Math.hypot(e.clientX - look.x, e.clientY - look.y) < 4)
+      return;
+    look.dragged = true;
     heading -= (e.clientX - look.x) * 0.005;
     pitch = T.MathUtils.clamp(
       pitch - (e.clientY - look.y) * 0.004,
@@ -347,10 +429,17 @@ export function createScene(
     look.x = e.clientX;
     look.y = e.clientY;
     placeMarker();
+    schedule();
+  }
+  function endLook(e: PointerEvent) {
+    if (look?.id !== e.pointerId) return;
+    if (!look.dragged && e.type === "pointerup") tapDoor(e);
+    look = null;
   }
   host.addEventListener("pointerdown", down);
   host.addEventListener("pointermove", turn);
-  host.addEventListener("lostpointercapture", stop);
+  host.addEventListener("pointerup", endLook);
+  host.addEventListener("lostpointercapture", endLook);
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", key);
   window.addEventListener("blur", stop);
@@ -517,7 +606,6 @@ export function createScene(
     });
     sun.shadow.camera.updateProjectionMatrix();
     model.covers.visible = !inside;
-    model.doors.visible = view !== "Walk";
     const backdrop = hasWalls ? setting : "Studio";
     const nextKey = JSON.stringify([site, backdrop]);
     if (nextKey !== landKey) {
@@ -635,6 +723,8 @@ export function createScene(
         }
       }
       model = buildHouse(next, palette, view === "Exterior");
+      space = view === "Walk" ? model.navigation() : undefined;
+      leaves = model.hinges.map(({ door }) => door);
       scene.add(
         model.house,
         model.doors,
@@ -727,6 +817,7 @@ export function createScene(
     reset,
     walkTo,
     move,
+    toggleDoor: () => toggleDoor(),
     save,
     zoom(factor: number) {
       camera.position
@@ -745,7 +836,8 @@ export function createScene(
       window.removeEventListener("blur", stop);
       host.removeEventListener("pointerdown", down);
       host.removeEventListener("pointermove", turn);
-      host.removeEventListener("lostpointercapture", stop);
+      host.removeEventListener("pointerup", endLook);
+      host.removeEventListener("lostpointercapture", endLook);
       controls.dispose();
       release(scene);
       palette.dispose();

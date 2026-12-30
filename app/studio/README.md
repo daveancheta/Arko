@@ -15,7 +15,8 @@ Open `/studio` to edit Garden House or choose **New blank plan** from the projec
 ## Navigation and export
 
 - **Exterior** includes the roof. **Interior** removes it. Drag to orbit, pinch or scroll to zoom, and use the map icon to look straight down.
-- In **Walk**, drag to look and move using WASD, arrow keys or the on-screen controls. With **Select** active, tap the plan to move to a different room.
+- In **Walk**, drag to look and move using WASD, arrow keys or the on-screen controls. Your eye level is 1.6 m under a standard ceiling. With **Select** active, tap the plan to move to a clear spot near that point. The green marker shows your position and direction.
+- Face a nearby door and press **E**, tap the door itself, or use **Open door** or **Close door**. Step clear if the swing pauses. Door positions are temporary and reset when the model is rebuilt, including when you leave Walk. Use the floor selector to change storeys.
 - Use the background menu to compare **Woodland** with **Neighborhood** or switch to **Studio** for a plain backdrop. In **Walk**, tap the floor plan near a window and drag the view to look outside. Use **Lighting** to compare the same scene by day and at dusk.
 - Outdoor scenery is generated locally around the building. The front path follows the front door and planting leaves room at perimeter doors and around outdoor objects. The detailed landscape and PNG export use WebGL 2.
 - GLB carries materials and textures. OBJ exports geometry in metres. Use Interior for an open-top model. Surrounding scenery appears only in PNG captures. Exports are separate from the editable session.

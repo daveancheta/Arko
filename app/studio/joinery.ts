@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Batch } from "./build";
 import { type Finishes, surfaceUV, type Surface } from "./materials";
 import { type Item, openingHeights } from "./objects";
+import { hingedDoor, stopRatio } from "./walk";
 
 const graphite = "#373c3a";
 
@@ -107,42 +108,30 @@ export function buildOpening(
     return;
   }
 
-  const jamb = Math.min(0.033, a / 10, (head - sill) / 10);
+  const door = hingedDoor(o, x, z, a, b, head - sill);
+  const { jamb, clear, gap, thickness, hinge, swing, side, width, pin, u, v } =
+    door;
   surround(a, sill, head, jamb, b);
-  const clear = a - 2 * jamb;
-  const gap = Math.min(0.003, jamb / 6);
-  const thickness = Math.min(0.042, b * 0.55);
-  const hinge = o.hinge === 1 ? 1 : -1;
-  // Survey swing angles use the raster axes, which swap on vertical walls.
-  const swing = o.swing ? o.swing * (o.turn % 2 ? -1 : 1) : -hinge * 90;
-  const side = hinge * Math.sign(swing);
   const stopDepth = b - thickness;
   surround(
     clear,
     sill,
     head - jamb,
-    jamb * 0.42,
+    jamb * stopRatio,
     stopDepth,
     (-side * thickness) / 2,
   );
 
-  const width = clear - 2 * gap;
   const undercut = Math.min(0.008, jamb / 3);
   const h = head - jamb - gap - sill - undercut;
-  const pin = Math.min(0.005, thickness / 6);
   const pivot = new T.Group();
   pivot.name = "Door_hinge";
-  pivot.position
-    .set((hinge * (clear - gap)) / 2, sill + undercut, side * (b / 2 + pin))
-    .applyAxisAngle(new T.Vector3(0, 1, 0), rotation)
-    .add(new T.Vector3(x, 0, z));
+  pivot.position.set(door.pivotX, sill + undercut, door.pivotZ);
   pivot.rotation.y = rotation;
   pivot.userData.swingDegrees = swing;
   doors.add(pivot);
 
   // The leaf and its fittings share one pivot so a swing never moves the jamb.
-  const u = (-hinge * (width + gap)) / 2;
-  const v = -side * (thickness / 2 + pin);
   const leaf = new RoundedBoxGeometry(width, h, thickness, 1, 0.002).translate(
     u,
     h / 2,
@@ -203,4 +192,5 @@ export function buildOpening(
   hardware.castShadow = hardware.receiveShadow = true;
   pivot.add(hardware);
   for (const part of fittings) part.dispose();
+  return { door, pivot };
 }
