@@ -563,35 +563,48 @@ export function parts(kind: Kind, height: number) {
   switch (kind) {
     case "Car":
     case "SUV": {
-      const suv = kind === "SUV",
-        paint = suv ? "#55716f" : "#b7c8d6",
-        body = suv ? 0.96 : 0.79,
-        roof = suv ? 1.66 : 1.4;
+      // Simplified plan silhouettes. The 3D model uses lofted body panels.
+      const suv = kind === "SUV";
+      const paint = suv ? "#e7e5dc" : "#ad2831";
+      box(paint, 0, 0.2, 0, 0.94, 0.6, 1, !suv);
+      box(
+        "#243540",
+        0,
+        0.8,
+        suv ? 0.136 : 0.075,
+        0.82,
+        0.38,
+        suv ? 0.69 : 0.61,
+        !suv,
+      );
+      box(
+        paint,
+        0,
+        1.18,
+        suv ? 0.183 : 0.045,
+        0.68,
+        0.1,
+        suv ? 0.5 : 0.2,
+        !suv,
+      );
       for (const sign of [-1, 1]) {
-        for (const z of [-0.31, 0.31])
-          box("#25282c", sign * 0.445, 0, z, 0.11, 0.65, 0.145);
-        box("#26333b", sign * 0.47, body, -0.14, 0.06, 0.1, 0.04);
-      }
-      box("#333c42", 0, 0.16, 0, 0.86, 0.22, 0.98);
-      box(paint, 0, 0.31, 0, 0.93, body - 0.31, 1);
-      box(paint, 0, body, -0.32, 0.87, 0.06, 0.29);
-      box("#344653", 0, body, 0.055, 0.82, roof - body, suv ? 0.71 : 0.59);
-      box(paint, 0, roof - 0.06, 0.08, 0.76, 0.1, suv ? 0.55 : 0.36);
-      box(paint, 0, body, 0.045, 0.84, roof - body, 0.028);
-      for (const sign of [-1, 1]) {
-        box("#fff6d9", sign * 0.316, 0.53, -0.495, 0.205, 0.13, 0.02);
-        box("#af4536", sign * 0.316, 0.55, 0.495, 0.23, 0.14, 0.02);
+        box(paint, sign * 0.45, 0.85, -0.15, 0.1, 0.1, 0.045, true);
         box(
-          paint,
-          sign * 0.39,
-          body,
+          "#fcf0ce",
+          sign * 0.327,
+          0.58,
+          suv ? -0.472 : -0.441,
+          suv ? 0.202 : 0.145,
           0.08,
-          0.04,
-          roof - body,
-          suv ? 0.54 : 0.37,
+          suv ? 0.034 : 0.067,
+          true,
         );
+        if (suv) {
+          box("#33383d", sign * 0.32, 1.29, 0.18, 0.029, 0.06, 0.48);
+          box("#ba2233", sign * 0.34, 0.98, 0.473, 0.181, 0.125, 0.036, true);
+        }
       }
-      box("#293238", 0, 0.34, -0.497, 0.42, 0.17, 0.02);
+      if (!suv) box("#f45345", 0, 0.68, 0.468, 0.72, 0.042, 0.022, true);
       break;
     }
     case "Parking bay":

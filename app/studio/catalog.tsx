@@ -83,6 +83,8 @@ export const outdoorGroups: Record<string, Kind[]> = {
   Parking: ["Car", "SUV", "Parking bay"],
 };
 const aliases: Partial<Record<Kind, string>> = {
+  Car: "porsche 911 sports coupe",
+  SUV: "toyota land cruiser lc300 lc 300",
   "Path light": "lamp garden bollard lighting",
   Lounger: "sunbed lounge chair",
   "Sun lounger": "sunbed sun louger sunlounger pool deck chair",

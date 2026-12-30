@@ -63,6 +63,7 @@ export type Surface =
   | "metal"
   | "ceramic"
   | "water"
+  | "automotive"
   | "paint"
   | "foliage"
   | "walnut"
@@ -94,6 +95,7 @@ const finishes: Record<Surface, Finish> = {
   concrete: { metres: 2.5, scan: "concrete", normal: 0.62, roughness: 1 },
   stone: { metres: 2.5, scan: "concrete", normal: 0.44, roughness: 0.89 },
   wall: { metres: 1, scan: "plaster", normal: 0.26, roughness: 1 },
+  automotive: { metres: 1, roughness: 0.22, metalness: 0.34 },
   paint: { metres: 1, scan: "plaster", normal: 0.055, roughness: 0.35 },
   quartz: { metres: 2.4, scan: "marble", roughness: 1 },
   steel: {

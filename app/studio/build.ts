@@ -1,4 +1,5 @@
 import * as T from "three";
+import { vehicle } from "./vehicle";
 import { addWater } from "./pool";
 import { contactShadows, detail, wallShadows } from "./interior";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -144,8 +145,6 @@ function objectFinish(kind: Kind, color: string): Surface {
       : color === "#ba8465"
         ? "ceramic"
         : "foliage";
-  if (kind === "Car" || kind === "SUV")
-    return color === "#25282c" ? "plain" : "paint";
   if (kind === "Oven" || kind === "Dishwasher") return "steel";
   if (["Fridge", "Washer", "Dresser"].includes(kind)) return "paint";
   if (kind === "Floor lamp" && color === "#ffe9bc") return "lit";
@@ -325,6 +324,10 @@ function buildLevel(
     }
     detail(batch, o.kind, x, z, o.turn, a, b, height);
     if (o.kind !== "Rug") blockers.push(bounds(o, unit));
+    if (o.kind === "Car" || o.kind === "SUV") {
+      vehicle(batch, o.kind, x, z, o.turn, a, b);
+      continue;
+    }
     if (o.kind === "Pool") {
       addWater(house, x, z, a, b, o.turn);
       continue;
@@ -342,32 +345,29 @@ function buildLevel(
         : plush
           ? "cloth"
           : objectFinish(o.kind, c);
-      const vehicle = o.kind === "Car" || o.kind === "SUV";
       const g =
-        vehicle && c === "#25282c"
-          ? new T.CylinderGeometry(0.325, 0.325, a * w, 24).rotateZ(Math.PI / 2)
-          : vehicle || (o.kind === "Tree" && v > 0) || o.kind === "Hedge"
-            ? new RoundedBoxGeometry(
-                a * w,
-                h,
-                b * d,
-                3,
-                Math.min(a * w, h, b * d) * 0.38,
-              )
-            : round
-              ? new T.CylinderGeometry(0.5, 0.45, 1, 16).scale(a * w, h, b * d)
-              : plush || o.kind === "Bath"
-                ? new RoundedBoxGeometry(a * w, h, b * d, 3, 0.075)
-                : Math.min(a * w, h, b * d) > 0.035 &&
-                    ![
-                      "Timber screen",
-                      "Limestone panel",
-                      "Elevator",
-                      "Beam",
-                      "Column",
-                    ].includes(o.kind)
-                  ? new RoundedBoxGeometry(a * w, h, b * d, 1, 0.009)
-                  : new T.BoxGeometry(a * w, h, b * d);
+        (o.kind === "Tree" && v > 0) || o.kind === "Hedge"
+          ? new RoundedBoxGeometry(
+              a * w,
+              h,
+              b * d,
+              3,
+              Math.min(a * w, h, b * d) * 0.38,
+            )
+          : round
+            ? new T.CylinderGeometry(0.5, 0.45, 1, 16).scale(a * w, h, b * d)
+            : plush || o.kind === "Bath"
+              ? new RoundedBoxGeometry(a * w, h, b * d, 3, 0.075)
+              : Math.min(a * w, h, b * d) > 0.035 &&
+                  ![
+                    "Timber screen",
+                    "Limestone panel",
+                    "Elevator",
+                    "Beam",
+                    "Column",
+                  ].includes(o.kind)
+                ? new RoundedBoxGeometry(a * w, h, b * d, 1, 0.009)
+                : new T.BoxGeometry(a * w, h, b * d);
       g.translate(u * a, v + h / 2, r * b)
         .rotateY((-o.turn * Math.PI) / 2)
         .translate(x, 0, z);
