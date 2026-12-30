@@ -26,6 +26,7 @@ import {
   House,
   Trees,
 } from "lucide-react";
+import { PlanPrompt } from "./plan-prompt";
 import {
   copyStorey,
   floorName,
@@ -257,8 +258,19 @@ export default function Studio() {
   const [past, history] = useState<Project[]>([]);
   const [future, forward] = useState<Project[]>([]);
   const [menu, showMenu] = useState<
-    "project" | "export" | "new" | "lot" | null
+    "project" | "export" | "new" | "lot" | "prompt" | null
   >(null);
+  const [brief, setBrief] = useState("");
+  useEffect(() => {
+    if (window.location.hash !== "#design") return;
+    const frame = requestAnimationFrame(() => {
+      setBrief(sessionStorage.getItem("arko-brief") ?? "");
+      sessionStorage.removeItem("arko-brief");
+      window.history.replaceState(null, "", window.location.pathname);
+      showMenu("prompt");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [error, setError] = useState("");
   const [exporting, busy] = useState(false);
   const [marker, mark] = useState<Marker | null>(null);
@@ -423,6 +435,16 @@ export default function Studio() {
         >
           <span>{project.title}</span>
           <ChevronDown />
+        </button>
+        <button
+          className="openPrompt"
+          aria-label="Edit floor plan with AI"
+          onClick={() => {
+            setBrief("");
+            showMenu("prompt");
+          }}
+        >
+          AI<span> edit</span>
         </button>
         <button
           className="newPlan"
@@ -725,6 +747,30 @@ export default function Studio() {
           />
         </section>
       </div>
+      {menu === "prompt" && (
+        <PlanPrompt
+          input={{
+            plan,
+            width,
+            height,
+            below: list[active - 1]?.plan,
+            multiple: list.length > 1,
+          }}
+          initial={brief}
+          floor={floorName(active)}
+          close={() => showMenu(null)}
+          apply={(next) => {
+            commit({
+              ...project,
+              plan: next,
+              revision: (project.revision ?? 0) + 1,
+            });
+            showMenu(null);
+            showTab("plan");
+            setOptions({ ...options, view: "Interior" });
+          }}
+        />
+      )}
       {menu === "new" && (
         <Modal title="New plan" close={() => showMenu(null)}>
           <LotSize apply={newPlan} />

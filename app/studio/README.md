@@ -2,6 +2,16 @@
 
 Open `/studio` to edit Courtyard House. The project menu also offers Garden House, Loft House, and **New blank plan**. Draw walls and place objects directly in the editor. Reloading the tab clears the editing session.
 
+## Edit with AI
+
+Choose **AI edit** in the header. Use room numbers from the preview or a unique room name. Try “Turn room 1 into an office”, “Add two plants to the bedroom”, or “Design a three-bedroom house with two bathrooms”. Compare **Current** and **Proposed**. Applying the proposal creates one undo step.
+
+Choose **Standard** (Qwen3 1.7B, about 1 GB) or **Advanced** (Qwen3 4B, about 2.3 GB). Click **Download** to save the model in this browser. **Models** lets you switch versions, resume a partial download or remove the files. Clearing site data or browser storage eviction can require another download.
+
+Serve the studio over HTTPS or localhost. AI Edit requires WebGPU, available browser storage and enough graphics memory alongside the 3D viewer. The browser loads WebLLM in a worker and downloads model assets from Hugging Face and the MLC WebLLM binary repository. Allow those downloads and redirects if you restrict outbound traffic. There is no server inference endpoint, API key or Ollama setup. The prompt and floor summary are processed on the device. After loading a model, you can work offline in the open studio tab. Opening the site again may require a connection.
+
+Room conversions replace furniture. You can also add, move, rotate or remove objects. Whole-house generation replaces the single floor with a rectangular layout inside its existing bounds, preserving the yard. It supports one to four bedrooms and one or two bathrooms where space permits. Review the draft for circulation, clearances and any omitted details.
+
 ## Drawing and storeys
 
 - **New plan** accepts hectares or side lengths in metres. Drag opposite corners with **Room** to set its outer faces, or draw along the centre of a **Wall**. **Snap** rounds points to the nearest 10 cm. Wall thickness is independent of the snap setting and the image grid.

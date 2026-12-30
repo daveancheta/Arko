@@ -87,15 +87,18 @@ export default function Home() {
         <button className="close" aria-label="Close" onClick={()=>modal.current?.close()}>×</button>
         <h2 id="title">Design brief</h2>
         <label htmlFor="brief">Describe your space</label>
-        <textarea id="brief" rows={6} value={brief} placeholder={prompt} onChange={e=>edit(e.target.value)}/>
+        <textarea id="brief" rows={6} maxLength={1000} value={brief} placeholder={prompt} onChange={e=>edit(e.target.value)}/>
         <button onClick={()=>edit(prompt)}>Use {name} example</button>
-        <p>Save a text copy to your device. This preview doesn’t generate models.</p>
-        <button className="primary" disabled={!brief.trim()} onClick={()=>{
+        <p>AI can draft a single floor from bedroom and bathroom counts or change the furniture in Courtyard House. Review the proposal in the studio.</p>
+        <div className="actions">
+        <Link className="primary" href="/studio#design" onClick={()=>sessionStorage.setItem("arko-brief",brief.trim())}>Edit with AI <Arrow/></Link>
+        <button disabled={!brief.trim()} onClick={()=>{
           const link = document.createElement("a");
           link.href = "data:text/plain;charset=utf-8,"+encodeURIComponent(brief);
           link.download = "arko-brief.txt";
           link.click();
         }}>Download brief <Arrow angle={90}/></button>
+        </div>
       </dialog>
     </main>
   );

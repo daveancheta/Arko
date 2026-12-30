@@ -1815,3 +1815,95 @@
     text-align: right;
   }
 }
+
+/* AI floor-plan preview */
+.studio .openPrompt {
+  color: var(--accent);
+  background: #e5f1e9;
+  height: 40px;
+  padding: 0 14px;
+  gap: 5px;
+  font-weight: 600;
+}
+.studio dialog.planPrompt {
+  width: min(940px, 94vw);
+  background: white;
+}
+.planPrompt .dialogHead {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.planPrompt .promptGrid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+}
+.promptPreview {
+  background: var(--soft);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 22px;
+}
+.promptPreview canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  max-height: 52dvh;
+}
+.promptPreview > div, .promptActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.planPrompt form {
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  gap: 14px;
+  min-width: 0;
+}
+.planPrompt label {font-weight:600}
+.planPrompt textarea {
+  width: 100%;
+  margin: 0;
+  border: 1px solid #bacabe;
+  border-radius: 10px;
+  font: 15px/1.5 Arial,sans-serif;
+  padding: 12px;
+  color: var(--ink);
+  resize: vertical;
+  outline-color: var(--accent);
+}
+.studio .promptIdeas button {
+  white-space: normal;
+  text-align: left;
+  justify-content: flex-start;
+  color: var(--accent);
+  font-size: 13px;
+  border: 1px solid var(--line);
+  margin: 0 4px 5px 0;
+}
+.promptActions {margin-top:auto}
+.planPrompt ul {padding-left: 16px; margin: 0 0 10px}
+.studio p.promptError {color:#9d382a}
+@media (max-width:720px){
+  .planPrompt .promptGrid {grid-template-columns:1fr}
+  .promptPreview {padding:12px}
+  .promptPreview canvas {height:24dvh}
+  .planPrompt form,.planPrompt .dialogHead {padding:16px}
+  .studio .openPrompt span {display:none}
+  .studio .openPrompt {height:36px;padding:0 8px}
+}
+.planPrompt .aiIntro h3 { font-size: 19px; margin: 0 0 6px; letter-spacing: -.03em; }
+.planPrompt .aiModels { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 10px; }
+.aiModels legend { position: absolute; clip-path: inset(50%); }
+.aiModels label { display: flex; align-items: center; gap: 11px; border: 1px solid var(--line); border-radius: 12px; padding: 15px 12px; cursor: pointer; }
+.aiModels label:has(:checked) { border-color: var(--accent); background: #f2f8f4; }
+.aiModels input { margin: 0; width: 16px; height: 16px; }
+.aiModels small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; }
+.aiModels strong { margin-left: auto; font-size: 12px; white-space: nowrap; color: var(--accent); }
+.planPrompt progress { width: 100%; height: 9px; margin-top: 8px; }
+.aiCurrent { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 13px; }
+.studio .aiCurrent button { color: var(--accent); font-weight: 600; background: var(--soft); }
+.planPrompt .promptActions { flex-wrap: wrap; }
