@@ -60,9 +60,9 @@ export function copyStorey(plan: Plan, shellOnly: boolean): Plan {
   // Copying an outgoing flight directly over its own opening would put
   // the next flight in midair. Place the next flight on its own landing.
   const items = plan.items?.filter((o) =>
-    shellOnly ? opening(o) : !isConnection(o),
+    shellOnly ? opening(o) : !isConnection(o) && !o.outdoor,
   );
-  if (!shellOnly) return { ...plan, items };
+  if (!shellOnly) return { ...plan, items, yard: undefined };
   const { w, h, walls, pixels, floor, slabs } = plan;
   return { w, h, walls, pixels, floor, slabs, items };
 }
@@ -122,6 +122,7 @@ export function expandLot(
       slabs,
       pixels: rasterize({ w, h }, walls),
       floor: slabs && rasterize({ w, h }, slabs),
+      yard: old.yard?.map((p) => ({ ...p, rect: transform(p.rect) })),
       items: old.items?.map((o) => ({
         ...o,
         x: dx + o.x * ratio,

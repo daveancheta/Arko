@@ -52,6 +52,8 @@ export const sizes = {
   Pool: [3, 5],
   Pergola: [3, 3],
   "Patio table": [1.1, 1.1],
+  "Path light": [0.18, 0.18],
+  Lounger: [0.76, 1.95],
   "Floor lamp": [0.45, 0.45],
   Television: [1.35, 0.3],
   Ottoman: [0.68, 0.68],
@@ -70,6 +72,7 @@ export type Connection = (typeof connections)[number];
 export const isConnection = (o: Item): o is Item & { kind: Connection } =>
   connections.some((kind) => kind === o.kind);
 export type Item = {
+  outdoor?: boolean;
   confidence?: number;
   swing?: number;
   hinge?: number;
@@ -625,6 +628,19 @@ export function parts(kind: Kind, height: number) {
           0.96,
           true,
         );
+      break;
+    case "Path light":
+      box(dark, 0, 0, 0, 1, 0.04, 1, true);
+      box(dark, 0, 0.04, 0, 0.6, 0.46, 0.6, true);
+      box("#ffe9bc", 0, 0.5, 0, 0.66, 0.13, 0.66, true);
+      box(dark, 0, 0.63, 0, 0.85, 0.032, 0.85, true);
+      break;
+    case "Lounger":
+      legs(0.24);
+      slab(oak, 0.24, 0.065);
+      box("#e9dfc6", 0, 0.305, 0.145, 0.93, 0.09, 0.68);
+      box("#e9dfc6", 0, 0.305, -0.345, 0.93, 0.13, 0.285);
+      box("#78918a", 0, 0.435, -0.39, 0.78, 0.09, 0.135);
       break;
     case "Bench":
       legs(0.44);

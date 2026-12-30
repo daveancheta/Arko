@@ -36,6 +36,15 @@ export function reserveExit(
   }
 }
 
+// Extend the end of a path beyond the property so the generated shrubs
+// and fences leave clearance at the edge of the drawing.
+export function reserveApproach(site: Site, [x, z, w, d]: Rect) {
+  if (x <= site.left + 1e-6) site.exits.push([site.left - 5, z, 5, d]);
+  if (x + w >= site.right - 1e-6) site.exits.push([site.right, z, 5, d]);
+  if (z <= site.back + 1e-6) site.exits.push([x, site.back - 5, w, 5]);
+  if (z + d >= site.front - 1e-6) site.exits.push([x, site.front, w, 5]);
+}
+
 export function reserveObjects(
   site: Site,
   items: Item[],

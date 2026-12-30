@@ -139,7 +139,7 @@ export class Finishes {
   private disposed = false;
 
   private readonly onReady?: () => void;
-  private readonly textured: boolean;
+  readonly textured: boolean;
 
   constructor(onReady?: () => void, textured = true) {
     this.onReady = onReady;

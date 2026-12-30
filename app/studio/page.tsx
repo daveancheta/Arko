@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
@@ -24,6 +24,7 @@ import {
   Maximize,
   Minimize,
   House,
+  Trees,
 } from "lucide-react";
 import {
   copyStorey,
@@ -37,6 +38,8 @@ import {
 } from "./levels";
 import { example } from "./plan";
 import { loftHouse } from "./loft";
+import { courtyard } from "./courtyard";
+import { clearYard } from "./yard";
 import { furnished } from "./objects";
 import { Editor } from "./editor";
 import { defaultLighting } from "./lighting";
@@ -245,6 +248,7 @@ function Modal({
 
 export default function Studio() {
   const [project, setProject] = useState(sample);
+  const [editingYard, setEditingYard] = useState(false);
   const [past, history] = useState<Project[]>([]);
   const [future, forward] = useState<Project[]>([]);
   const [menu, showMenu] = useState<
@@ -287,6 +291,24 @@ export default function Studio() {
   const list = levels(project),
     active = project.active ?? 0;
   const depth = (width * plan.h) / plan.w;
+  const outdoors = editingYard && active === 0;
+  // Preview a lawn on entry. Switching workspaces alone should not create
+  // a history entry or permanently change a building-only project.
+  const design = useMemo(
+    () =>
+      outdoors && !project.plan.yard
+        ? { ...project, plan: { ...project.plan, yard: [] } }
+        : project,
+    [project, outdoors],
+  );
+  function growLot(w: number, d: number) {
+    commit({
+      ...project,
+      width: w,
+      ...focus(expandLot(levels(design), width, w, d), active),
+    });
+    showMenu(null);
+  }
   function newPlan(width: number, depth: number) {
     const { w, h } = lotGrid(width, depth);
     replace(
@@ -302,6 +324,7 @@ export default function Studio() {
     );
   }
   function changeFloor(index: number) {
+    if (index) setEditingYard(false);
     setProject({ ...project, ...focus(list, index) });
   }
   function addFloor(mode: "blank" | "copy" | "shell") {
@@ -331,6 +354,7 @@ export default function Studio() {
     forward(future.slice(1));
   }
   function replace(next: Project, view: Options["view"]) {
+    setEditingYard(!!next.plan.yard);
     commit(next);
     setOptions({ ...options, view });
     showMenu(null);
@@ -419,7 +443,7 @@ export default function Studio() {
       <div className="mobileTabs">
         <button aria-pressed={tab === "plan"} onClick={() => showTab("plan")}>
           <PanelLeft />
-          Floor plan
+          {outdoors ? "Site plan" : "Floor plan"}
         </button>
         <button aria-pressed={tab === "model"} onClick={() => showTab("model")}>
           <Box />
@@ -429,7 +453,7 @@ export default function Studio() {
       <div className="workspace">
         <aside className="draft" ref={draft}>
           <div className="panelHeading">
-            <h1>Floor plan</h1>
+            <h1>{outdoors ? "Site plan" : "Floor plan"}</h1>
             <button className="adjust" onClick={() => showMenu("project")}>
               <Layers />
               {project.title === "Untitled plan" ? "Project" : "Samples"}
@@ -447,51 +471,96 @@ export default function Studio() {
               {fullPlan && "Exit fullscreen"}
             </button>
           </div>
-          <div className="levelBar">
-            <Layers />
-            <select
-              aria-label="Active floor"
-              value={active}
-              onChange={(e) => changeFloor(+e.target.value)}
-            >
-              {list.map((_, i) => (
-                <option key={i} value={i}>
-                  {floorName(i)}
-                </option>
-              ))}
-            </select>
+          <div
+            className="workspaces"
+            role="group"
+            aria-label="Design workspace"
+          >
             <button
-              title="Add blank floor above the building"
-              aria-label="Add floor"
-              onClick={() => addFloor("blank")}
+              aria-pressed={!outdoors}
+              onClick={() => setEditingYard(false)}
             >
-              <Plus />
-              Floor
+              <House /> Building
             </button>
             <button
-              title="Copy floor without repeating stairs, ladders or elevators"
-              aria-label="Duplicate floor"
-              onClick={() => addFloor("copy")}
+              aria-pressed={outdoors}
+              onClick={() => {
+                if (outdoors) return;
+                if (active) changeFloor(0);
+                setEditingYard(true);
+                setOptions({ ...options, view: "Exterior" });
+              }}
             >
-              <Copy />
-            </button>
-            <button
-              title="Remove floor"
-              aria-label="Remove floor"
-              disabled={list.length === 1}
-              onClick={() =>
-                commit({
-                  ...project,
-                  ...focus(
-                    list.filter((_, i) => i !== active),
-                    Math.max(0, active - 1),
-                  ),
-                })
-              }
-            >
-              <Trash2 />
+              <Trees /> Outdoors
             </button>
           </div>
+          {outdoors ? (
+            <div className="siteSize">
+              <button
+                onClick={() => showMenu("lot")}
+                title="Set lot dimensions or hectares"
+              >
+                <SquareDashed /> Lot size{" "}
+                <span>
+                  {+width.toFixed(2)} × {+depth.toFixed(2)} m
+                </span>
+              </button>
+              {width <= 392 && depth <= 392 && (
+                <button
+                  onClick={() => growLot(width + 8, depth + 8)}
+                  title="Add 4 metres on all sides without scaling the building"
+                >
+                  <Plus /> 4 m border
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="levelBar">
+              <Layers />
+              <select
+                aria-label="Active floor"
+                value={active}
+                onChange={(e) => changeFloor(+e.target.value)}
+              >
+                {list.map((_, i) => (
+                  <option key={i} value={i}>
+                    {floorName(i)}
+                  </option>
+                ))}
+              </select>
+              <button
+                title="Add blank floor above the building"
+                aria-label="Add floor"
+                onClick={() => addFloor("blank")}
+              >
+                <Plus />
+                Floor
+              </button>
+              <button
+                title="Copy floor without repeating stairs, ladders or elevators"
+                aria-label="Duplicate floor"
+                onClick={() => addFloor("copy")}
+              >
+                <Copy />
+              </button>
+              <button
+                title="Remove floor"
+                aria-label="Remove floor"
+                disabled={list.length === 1}
+                onClick={() =>
+                  commit({
+                    ...project,
+                    ...focus(
+                      list.filter((_, i) => i !== active),
+                      Math.max(0, active - 1),
+                    ),
+                  })
+                }
+              >
+                <Trash2 />
+              </button>
+            </div>
+          )}
           <Editor
             key={
               (project.revision ?? 0) +
@@ -502,9 +571,12 @@ export default function Studio() {
               "-" +
               plan.w +
               "-" +
-              plan.h
+              plan.h +
+              "-" +
+              outdoors
             }
-            design={project}
+            outdoors={outdoors}
+            design={design}
             buildAbove={() => addFloor("shell")}
             marker={options.view === "Walk" ? marker : null}
             relocate={(pos) => {
@@ -522,119 +594,123 @@ export default function Studio() {
             undo={past.length ? undo : undefined}
             redo={future.length ? redo : undefined}
           />
-          <button className="lotSize" onClick={() => showMenu("lot")}>
-            <SquareDashed /> Lot size
-            <span>
-              {+width.toFixed(2)} × {+depth.toFixed(2)} m ·{" "}
-              {+((width * depth) / 10000).toFixed(6)} ha
-            </span>
-          </button>
-          <div className="dimensions">
-            <label title="Scales rooms and furniture together. Use Lot size to add empty land.">
-              <span>
-                <MoveHorizontal />
-                Scale width
-              </span>
-              <Measurement
-                label="Plan width"
-                value={+width.toFixed(3)}
-                max={Math.min(400, (400 * plan.w) / plan.h)}
-                change={(n) =>
-                  commit({
-                    ...project,
-                    width: n,
-                    ...focus(resize(list, n / width), active),
-                  })
-                }
-              />
-            </label>
-            <label>
-              <span>
-                <MoveVertical />
-                Wall height
-              </span>
-              <Measurement
-                label="Wall height"
-                value={height}
-                max={6}
-                change={(n) => commit({ ...project, height: n })}
-              />
-            </label>
-          </div>
-          <div className="finishes">
-            <div className="choice">
-              <span>
-                Floor
-                <small>
-                  {
-                    Object.entries(floors).find(
-                      ([, color]) => color === finish,
-                    )?.[0]
-                  }
-                </small>
-              </span>
-              {Object.entries(floors).map(([name, color]) => (
-                <button
-                  aria-label={name}
-                  title={name}
-                  key={name}
-                  aria-pressed={color === finish}
-                  style={{ backgroundColor: color }}
-                  className={"swatch " + floorSurface(color)}
-                  onClick={() => commit({ ...project, finish: color })}
-                >
-                  {color === finish && <Check />}
-                </button>
-              ))}
-            </div>
-            <div className="choice">
-              <span>
-                Walls
-                <small>
-                  {
-                    Object.entries(walls).find(
-                      ([, color]) => color === wall,
-                    )?.[0]
-                  }
-                </small>
-              </span>
-              {Object.entries(walls).map(([name, color]) => (
-                <button
-                  aria-label={name}
-                  title={name}
-                  key={name}
-                  aria-pressed={color === wall}
-                  style={{ backgroundColor: color }}
-                  className={"swatch " + wallSurface(color)}
-                  onClick={() => commit({ ...project, wall: color })}
-                >
-                  {color === wall && <Check />}
-                </button>
-              ))}
-            </div>
-            <div className="choice">
-              <span>Roof</span>
-              <div className="roof">
-                {(["Flat", "Gable"] as const).map((type) => (
-                  <button
-                    key={type}
-                    aria-pressed={roof === type}
-                    onClick={() => {
-                      commit({ ...project, roof: type });
-                      setOptions({ ...options, view: "Exterior" });
-                    }}
-                  >
-                    {type}
-                  </button>
-                ))}
+          {!outdoors && (
+            <>
+              <button className="lotSize" onClick={() => showMenu("lot")}>
+                <SquareDashed /> Lot size
+                <span>
+                  {+width.toFixed(2)} × {+depth.toFixed(2)} m ·{" "}
+                  {+((width * depth) / 10000).toFixed(6)} ha
+                </span>
+              </button>
+              <div className="dimensions">
+                <label title="Scales rooms and furniture together. Use Lot size to add empty land.">
+                  <span>
+                    <MoveHorizontal />
+                    Scale width
+                  </span>
+                  <Measurement
+                    label="Plan width"
+                    value={+width.toFixed(3)}
+                    max={Math.min(400, (400 * plan.w) / plan.h)}
+                    change={(n) =>
+                      commit({
+                        ...project,
+                        width: n,
+                        ...focus(resize(list, n / width), active),
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>
+                    <MoveVertical />
+                    Wall height
+                  </span>
+                  <Measurement
+                    label="Wall height"
+                    value={height}
+                    max={6}
+                    change={(n) => commit({ ...project, height: n })}
+                  />
+                </label>
               </div>
-            </div>
-          </div>
+              <div className="finishes">
+                <div className="choice">
+                  <span>
+                    Floor
+                    <small>
+                      {
+                        Object.entries(floors).find(
+                          ([, color]) => color === finish,
+                        )?.[0]
+                      }
+                    </small>
+                  </span>
+                  {Object.entries(floors).map(([name, color]) => (
+                    <button
+                      aria-label={name}
+                      title={name}
+                      key={name}
+                      aria-pressed={color === finish}
+                      style={{ backgroundColor: color }}
+                      className={"swatch " + floorSurface(color)}
+                      onClick={() => commit({ ...project, finish: color })}
+                    >
+                      {color === finish && <Check />}
+                    </button>
+                  ))}
+                </div>
+                <div className="choice">
+                  <span>
+                    Walls
+                    <small>
+                      {
+                        Object.entries(walls).find(
+                          ([, color]) => color === wall,
+                        )?.[0]
+                      }
+                    </small>
+                  </span>
+                  {Object.entries(walls).map(([name, color]) => (
+                    <button
+                      aria-label={name}
+                      title={name}
+                      key={name}
+                      aria-pressed={color === wall}
+                      style={{ backgroundColor: color }}
+                      className={"swatch " + wallSurface(color)}
+                      onClick={() => commit({ ...project, wall: color })}
+                    >
+                      {color === wall && <Check />}
+                    </button>
+                  ))}
+                </div>
+                <div className="choice">
+                  <span>Roof</span>
+                  <div className="roof">
+                    {(["Flat", "Gable"] as const).map((type) => (
+                      <button
+                        key={type}
+                        aria-pressed={roof === type}
+                        onClick={() => {
+                          commit({ ...project, roof: type });
+                          setOptions({ ...options, view: "Exterior" });
+                        }}
+                      >
+                        {type}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </aside>
         <section className="scene" aria-label="3D preview" ref={scene}>
           <Viewer
             sceneRef={api}
-            design={project}
+            design={design}
             options={options}
             set={setOptions}
             onMarker={mark}
@@ -651,17 +727,7 @@ export default function Studio() {
       )}
       {menu === "lot" && (
         <Modal title="Lot size" close={() => showMenu(null)}>
-          <LotSize
-            current={[width, depth]}
-            apply={(w, d) => {
-              commit({
-                ...project,
-                width: w,
-                ...focus(expandLot(list, width, w, d), active),
-              });
-              showMenu(null);
-            }}
-          />
+          <LotSize current={[width, depth]} apply={growLot} />
         </Modal>
       )}
       {menu === "project" && (
@@ -669,6 +735,16 @@ export default function Studio() {
           <button onClick={() => replace(sample(), "Exterior")}>
             <House />
             Open Garden House sample
+          </button>
+          <button
+            onClick={() => {
+              const garden = sample();
+              replace({ ...garden, ...courtyard(garden) }, "Exterior");
+            }}
+          >
+            <Trees />
+            Open Courtyard House sample
+            <strong>Outdoors</strong>
           </button>
           <button onClick={() => replace(loftHouse(), "Interior")}>
             <Layers />
@@ -687,13 +763,14 @@ export default function Studio() {
             onClick={() => {
               commit({
                 ...project,
-                plan: emptyPlan(plan),
+                revision: (project.revision ?? 0) + 1,
+                plan: outdoors ? clearYard(plan) : emptyPlan(plan),
               });
               showMenu(null);
             }}
           >
-            <Layers />
-            Clear current floor
+            {outdoors ? <Trees /> : <Layers />}
+            {outdoors ? "Clear outdoor design" : "Clear current floor"}
           </button>
           <p>
             Edits stay in this tab until you reload. You can undo changes using
@@ -726,7 +803,10 @@ export default function Studio() {
               : options.view === "Exterior"
                 ? "Model exports include all floors and the roof."
                 : "Walk exports include the active floor."}{" "}
-            Only the image includes the landscape.
+            {design.plan.yard || design.others?.[0]?.plan.yard
+              ? "Outdoor designs are included with the ground floor. "
+              : ""}
+            Only the image includes the background scenery.
           </p>
           {error && <p role="alert">{error}</p>}
         </Modal>

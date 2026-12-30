@@ -1,9 +1,68 @@
 import * as T from "three";
-import { Batch } from "./build";
+import { Batch, type House } from "./build";
+import { dimensions } from "./objects";
 import { randomSequence, Finishes, surfaceUV } from "./materials";
 import { available, perimeter, streetCentre, type Site } from "./site";
 
 export type Landscape = "Neighborhood" | "Woodland" | "Studio";
+
+// Designed planting belongs to the exportable model. The generated backdrop
+// can be switched off independently, including in the Studio setting.
+export function plantYard(model: House, palette: Finishes) {
+  const { planting, unit, width, depth } = model;
+  if (!planting) return;
+  const lights = new Garden();
+  if (planting.lights.length) {
+    lights.pathLights(
+      planting.lights.map((o) => [
+        o.x * unit - width / 2,
+        o.y * unit - depth / 2,
+      ]),
+    );
+    lights.position.y = 0.18;
+    model.context.add(lights);
+  }
+  if (!(planting.trees.length || planting.beds.length)) return lights.pools;
+  const group = new T.Group();
+  group.name = "Planting";
+  group.position.y = 0.18;
+  const batch = new Batch(palette);
+  const plants = new Planting(batch);
+  for (const tree of planting.trees) {
+    const h = Math.min(...dimensions(tree)) * 1.45;
+    plants.tree(
+      tree.x * unit - width / 2,
+      tree.y * unit - depth / 2,
+      h,
+      planting.trees.length > 12,
+    );
+  }
+  // Limit the density on large lots while distributing blooms across beds.
+  const area = planting.beds.reduce(
+    (sum, [, , w, d]) => sum + w * d * unit * unit,
+    0,
+  );
+  const spacing = Math.max(0.5, Math.sqrt(area / 110));
+  let budget = 140;
+  for (const [x, z, w, d] of planting.beds) {
+    const a = Math.max(1, Math.round((w * unit) / spacing));
+    const b = Math.max(1, Math.round((d * unit) / spacing));
+    const r = Math.min((w * unit) / a, (d * unit) / b, 0.7) * 0.55;
+    for (let i = 0; i < a && budget; i++) {
+      for (let j = 0; j < b && budget; j++) {
+        const u = (x + (w * (i + 0.5)) / a) * unit - width / 2;
+        const v = (z + (d * (j + 0.5)) / b) * unit - depth / 2;
+        if (budget % 4 === 0) plants.hedge(u, v, r * 0.78);
+        plants.flowers(u, v, r, (i + j) % 3 !== 0);
+        budget--;
+      }
+    }
+  }
+  plants.finish(group, leaves(), true);
+  batch.finish("Trunks", group);
+  model.house.add(group);
+  return lights.pools;
+}
 
 // Keep the grass texture at its physical scale. A coarse second layer of
 // colour breaks up repetition, with more samples close to the building.
@@ -581,18 +640,19 @@ function neighbor(
 // The clock only changes the intensity of this one additive mesh.
 class Garden extends T.Group {
   pools?: T.MeshBasicMaterial;
-  pathLights(points: [number, number][], entry: number, front: number) {
+  pathLights(points: [number, number][], entry?: number, front = 0) {
     if (!points.length) return;
     const positions: number[] = [],
       colors: number[] = [],
       indices: number[] = [];
     for (const [x, z] of points) {
       for (const path of [false, true]) {
+        if (path && entry === undefined) continue;
         const n = 16;
         for (let i = 0; i <= n; i++)
           for (let j = 0; j <= n; j++) {
             const u = path
-              ? entry - 0.87 + (1.74 * i) / n
+              ? entry! - 0.87 + (1.74 * i) / n
               : x - 1.25 + (2.5 * i) / n;
             const v = path
               ? front + 1.61 + (3.42 * j) / n
@@ -623,6 +683,9 @@ class Garden extends T.Group {
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
     });
     const light = new T.Mesh(geo, this.pools);
     light.userData.ownMaterial = true;

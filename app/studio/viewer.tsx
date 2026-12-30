@@ -320,7 +320,9 @@ export default function Viewer({
           : info.warning
             ? info.warning
             : !info.hasWalls
-              ? "Draw a wall to start building"
+              ? design.plan.yard
+                ? ""
+                : "Draw a wall to start building"
               : !info.closed && !design.plan.floor
                 ? "Open outline · Using a rectangular base"
                 : design.roof === "Gable" &&

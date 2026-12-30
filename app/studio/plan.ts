@@ -8,6 +8,8 @@ export type Plan = {
   // Keep the masks above for image analysis, room fills and navigation.
   walls?: Rect[];
   slabs?: Rect[];
+  // Ground-floor finishes in plan coordinates. An empty list is a lawn.
+  yard?: import("./yard").Patch[];
   survey?: import("./survey").Survey;
   source?: ImageData;
   items?: import("./objects").Item[];

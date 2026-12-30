@@ -4,7 +4,12 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 import { buildHouse, release, type House, type Design } from "./build";
 import { Finishes } from "./materials";
-import { landscape, clearSightLines, type Landscape } from "./garden";
+import {
+  landscape,
+  plantYard,
+  clearSightLines,
+  type Landscape,
+} from "./garden";
 import type { Position } from "./footprint";
 import { faceConnection, floorRoutes, type Route } from "./routes";
 import { daylight, defaultLighting, type LightSettings } from "./lighting";
@@ -200,6 +205,7 @@ export function createScene(
     lighting = defaultLighting;
   let garden: ReturnType<typeof landscape> | undefined,
     landKey = "";
+  let yardLights: T.MeshBasicMaterial | undefined;
   let glassProbe: T.WebGLCubeRenderTarget | undefined;
   let reflectionKey = "";
   let probeTimer: number | undefined;
@@ -223,13 +229,16 @@ export function createScene(
   function draw() {
     if (disposed) return;
     if (garden && model)
-      clearSightLines(garden, model.site, camera.position, view === "Walk");
+      clearSightLines(
+        garden,
+        model.plot ?? model.site,
+        camera.position,
+        view === "Walk",
+      );
     sky.position.copy(camera.position);
     if (scene.fog instanceof T.Fog && model) {
-      const span = Math.max(
-        model.site.right - model.site.left,
-        model.site.front - model.site.back,
-      );
+      const site = model.plot ?? model.site;
+      const span = Math.max(site.right - site.left, site.front - site.back);
       // Fog starts behind the model, regardless of aspect ratio and dolly distance.
       scene.fog.near =
         (view === "Walk" ? 4 : camera.position.distanceTo(controls.target)) +
@@ -461,7 +470,10 @@ export function createScene(
   function reset(overhead = false) {
     if (!model || !design) return;
     top = overhead;
-    const { site } = model;
+    const site =
+      view === "Interior" && model.hasWalls
+        ? model.site
+        : (model.plot ?? model.site);
     const width = site.right - site.left,
       depth = site.front - site.back;
     const mx = (site.left + site.right) / 2,
@@ -495,7 +507,9 @@ export function createScene(
       ? new T.Vector3(0, 1, 0.0001)
       : inside
         ? new T.Vector3(0.64, 2.25, 1).normalize()
-        : new T.Vector3(0.38, 0.238, 1).normalize();
+        : model.plot
+          ? new T.Vector3(0.38, 1.18, 1).normalize()
+          : new T.Vector3(0.38, 0.238, 1).normalize();
     const rightAxis = new T.Vector3()
       .crossVectors(camera.up, direction)
       .normalize();
@@ -528,7 +542,8 @@ export function createScene(
   function atmosphere(refreshShadows: boolean) {
     if (!model || !design) return;
     const seeSky = setting !== "Studio" && webgl;
-    const { site, hasWalls } = model;
+    const site = model.plot ?? model.site,
+      hasWalls = model.hasWalls || !!model.plot;
     const mx = (site.left + site.right) / 2,
       mz = (site.front + site.back) / 2;
     const span = Math.max(site.right - site.left, site.front - site.back, 10);
@@ -600,11 +615,11 @@ export function createScene(
       }
     }
     for (let i = 0; i < 2; i++) {
-      sconces[i].intensity = site.entry !== null ? automatic * 1.65 : 0;
+      sconces[i].intensity = model.site.entry !== null ? automatic * 1.65 : 0;
       sconces[i].position.set(
-        (site.entry ?? 0) + (i === 0 ? -0.92 : 0.92),
+        (model.site.entry ?? 0) + (i === 0 ? -0.92 : 0.92),
         1.5,
-        site.front + 0.43,
+        model.site.front + 0.43,
       );
     }
     const pane = palette.get("#9cc2c8", "glass");
@@ -636,6 +651,7 @@ export function createScene(
     // The active floor is viewed at local y=0. Keep the ground at grade.
     if (garden) garden.position.y = -model.floorElevation;
     if (garden?.pools) garden.pools.opacity = automatic * 0.66;
+    if (yardLights) yardLights.opacity = automatic * 0.66;
     palette.setLights(lampPower, automatic);
     // Capture the actual sky and planting only when the surroundings change.
     // Keep the building out of its own window reflections.
@@ -713,6 +729,7 @@ export function createScene(
       next.active !== design?.active ||
       next.others?.length !== design?.others?.length ||
       next.width !== design?.width ||
+      !!next.plan.yard !== !!design?.plan.yard ||
       options.view !== view;
     const rebuild = design !== next || adjust;
     const refreshShadows =
@@ -737,6 +754,7 @@ export function createScene(
         }
       }
       model = buildHouse(next, palette, view === "Exterior");
+      yardLights = plantYard(model, palette);
       space = view === "Walk" ? model.navigation() : undefined;
       routes = space ? floorRoutes(next, model.blocked) : [];
       leaves = model.hinges.map(({ door }) => door);

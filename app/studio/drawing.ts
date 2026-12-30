@@ -2,6 +2,7 @@ import type { Plan, Rect } from "./plan";
 import { floorRects, wallRects } from "./measured";
 import { fitOpening } from "./architecture";
 import { stairFlight } from "./stairs";
+import { grounds, type Ground } from "./yard";
 import { type Item, parts, opening, dimensions, isConnection } from "./objects";
 
 export function symbol(
@@ -97,6 +98,28 @@ export function symbol(
     ctx.lineWidth *= 0.56;
     ctx.strokeStyle = "#1c5440";
     ctx.stroke();
+  } else if (o.kind === "Tree") {
+    ctx.strokeStyle = "#466345";
+    for (let i = 0; i < 8; i++) {
+      const angle = (i * Math.PI) / 4;
+      ctx.fillStyle = i % 2 ? "#739661" : "#85a76a";
+      ctx.beginPath();
+      ctx.ellipse(
+        w * Math.cos(angle) * 0.27,
+        d * Math.sin(angle) * 0.27,
+        w * 0.215,
+        d * 0.215,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#96b773";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, w * 0.32, d * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
   } else if (o.kind === "Plant") {
     for (let i = 0; i < 9; i++) {
       ctx.fillStyle = i % 2 ? "#94a57b" : "#607455";
@@ -155,6 +178,8 @@ export function renderPlan(
   pan = { x: 0, y: 0 },
   connected = false,
   lowerHeight = height,
+  yard?: { areas: Map<Ground, Rect[]>; porch?: Rect },
+  ground: Ground = "Lawn",
 ) {
   const { w, h, source } = plan;
   const ctx = canvas.getContext("2d")!;
@@ -171,6 +196,41 @@ export function renderPlan(
     for (const rect of rects) ctx.rect(...rect);
     ctx.fill();
   };
+  if (yard) {
+    for (const [kind, rects] of yard.areas) {
+      ctx.fillStyle = grounds[kind].swatch;
+      fillRects(rects);
+      if (kind === "Deck" || kind === "Patio" || kind === "Flower bed") {
+        ctx.save();
+        ctx.clip();
+        const tile = document.createElement("canvas");
+        tile.width = tile.height = 48;
+        const pen = tile.getContext("2d")!;
+        pen.fillStyle = "#61473950";
+        if (kind === "Flower bed") {
+          for (const i of [12, 36]) {
+            pen.beginPath();
+            pen.arc(i, i, 7, 0, 2 * Math.PI);
+            pen.fillStyle = i === 12 ? "#fff6d8" : "#dec5e6";
+            pen.fill();
+          }
+        } else {
+          pen.fillRect(0, 0, 48, 2);
+          if (kind === "Deck") pen.fillRect(0, 24, 48, 2);
+          else pen.fillRect(0, 0, 2, 48);
+        }
+        const pattern = ctx.createPattern(tile, "repeat")!;
+        pattern.setTransform(new DOMMatrix().scale(0.6 / (48 * unit)));
+        ctx.fillStyle = pattern;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+    }
+    if (yard.porch) {
+      ctx.fillStyle = "#d4d2c6";
+      ctx.fillRect(...yard.porch);
+    }
+  }
   if (source && reference > 0) {
     const img = document.createElement("canvas");
     img.width = w;
@@ -223,6 +283,20 @@ export function renderPlan(
     });
   }
   if (preview) {
+    if (mode === "Surface" && yard) {
+      ctx.save();
+      ctx.beginPath();
+      for (const rects of yard.areas.values())
+        for (const r of rects) ctx.rect(...r);
+      ctx.clip();
+      ctx.fillStyle = grounds[ground].swatch + "db";
+      ctx.fillRect(...preview);
+      ctx.strokeStyle = "#215945";
+      ctx.lineWidth = 0.04 / unit / zoom;
+      ctx.strokeRect(...preview);
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle =
       erase || mode === "Void"
         ? "#d36f5dcc"

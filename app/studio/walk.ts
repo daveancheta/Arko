@@ -155,6 +155,8 @@ export function walkSpace(
     ];
   }
   const floors = layout.floor.map(world);
+  if (plan.yard)
+    floors.push(...region([[0, 0, plan.w, plan.h]], layout.support).map(world));
   if (porch) floors.push(porch);
   const bounds = extents(floors, [0, 0, 0, 0]);
   const holes = region([pad(bounds, 1)], floors);
@@ -186,12 +188,20 @@ export function walkSpace(
       continue;
     const [a, b] = dimensions(o);
     const [w, d] = o.turn % 2 ? [b, a] : [a, b];
-    solids.push([
-      (o.x - plan.w / 2) * unit - w / 2,
-      (o.y - plan.h / 2) * unit - d / 2,
-      w,
-      d,
-    ]);
+    const x = (o.x - plan.w / 2) * unit,
+      z = (o.y - plan.h / 2) * unit;
+    if (o.kind === "Tree") {
+      solids.push([x - w * 0.05, z - d * 0.05, w * 0.1, d * 0.1]);
+    } else if (o.kind === "Pergola") {
+      for (const u of [-0.46, 0.46])
+        for (const v of [-0.46, 0.46])
+          solids.push([
+            x + (u - 0.0225) * w,
+            z + (v - 0.0225) * d,
+            0.045 * w,
+            0.045 * d,
+          ]);
+    } else solids.push([x - w / 2, z - d / 2, w, d]);
   }
   if (porch) solids.push([porch[0] + 2.89, porch[1] + 0.1, 0.1, 1.24]);
   const blocks = [...solids, ...holes];

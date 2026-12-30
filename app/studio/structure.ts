@@ -74,7 +74,10 @@ export function measureLevel(
   const outline = explicit ?? enclosed;
   // A partial sketch remains editable without roofing an entire property.
   const site = extents([...walls, ...(outline ?? [])], [0, 0, plan.w, plan.h]);
-  const support = region([...(outline ?? [site]), ...walls]);
+  const support = region([
+    ...(outline ?? (plan.yard && !walls.length ? [] : [site])),
+    ...walls,
+  ]);
   const incoming = below?.items?.filter(isConnection) ?? [];
   const floor = region(
     support,

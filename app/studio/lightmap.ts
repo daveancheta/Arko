@@ -23,7 +23,12 @@ export function roomLighting(
     )
       continue;
     const original = mesh.material;
-    if (original.transparent || original.name === "lit") continue;
+    if (
+      original.transparent ||
+      original.name === "lit" ||
+      original.name === "outdoorLit"
+    )
+      continue;
     if (!attached) {
       mesh.geometry.addEventListener("dispose", () => map.dispose());
       attached = true;

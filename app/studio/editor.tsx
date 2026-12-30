@@ -18,13 +18,24 @@ import {
   Copy,
   ChevronDown,
   WandSparkles,
+  Trees,
 } from "lucide-react";
 import { drawArea, editWalls, floorName, servedLevels } from "./levels";
 import { gridCoordinate, strokeRect, wallRects } from "./measured";
 import { fitOpening } from "./architecture";
 import { stairFlight } from "./stairs";
 import type { Rect, Plan } from "./plan";
-import { Catalog, groups } from "./catalog";
+import { Catalog, groups, outdoorGroups } from "./catalog";
+import {
+  groundKinds,
+  grounds,
+  frontPorch,
+  paintYard,
+  yardAreas,
+  yardPlacement,
+  type Ground,
+} from "./yard";
+import { measureLevel } from "./structure";
 import { FurnishDialog } from "./furnish-dialog";
 import {
   connections,
@@ -45,6 +56,7 @@ import type { Position } from "./footprint";
 
 type Point = [number, number];
 type Tool =
+  | "Surface"
   | "Select"
   | "Wall"
   | "Room"
@@ -54,6 +66,7 @@ type Tool =
   | "Add"
   | "Pan";
 type Props = {
+  outdoors: boolean;
   design: Design;
   buildAbove: () => void;
   commit: (plan: Plan, revealInterior?: boolean) => void;
@@ -64,6 +77,7 @@ type Props = {
 };
 
 export function Editor({
+  outdoors,
   design,
   buildAbove,
   commit,
@@ -82,9 +96,25 @@ export function Editor({
     Math.min(50, Math.ceil((Math.max(w, h) * unit) / 6)),
   );
   const [mode, setMode] = useState<Tool>(() =>
-    !plan.pixels.includes(1) && !plan.items?.length ? "Room" : "Select",
+    !outdoors && !plan.pixels.includes(1) && !plan.items?.length
+      ? "Room"
+      : "Select",
   );
-  const [kind, choose] = useState<Kind>("Sofa");
+  const [kind, choose] = useState<Kind>(outdoors ? "Tree" : "Sofa");
+  const [ground, setGround] = useState<Ground>("Path");
+  const [notice, setNotice] = useState("");
+  const yard = useMemo(() => {
+    if (!plan.yard) return;
+    const layout = measureLevel(plan, width, height);
+    const porch = frontPorch(layout, height);
+    const areas = yardAreas(plan, layout.support, porch);
+    return {
+      layout,
+      porch,
+      areas,
+      hasSpace: Array.from(areas.values()).some((rects) => rects.length),
+    };
+  }, [plan, width, height]);
   const [selected, pick] = useState(-1);
   const [centimetres, thickness] = useState(15);
   const strokeWidth = centimetres / 100 / unit;
@@ -100,7 +130,11 @@ export function Editor({
   const current = items[selected];
   const [grid, setGrid] = useState(true);
   const [furnishing, setFurnishing] = useState(false);
-  const area = mode === "Floor" || mode === "Room" || mode === "Void";
+  const area =
+    mode === "Floor" ||
+    mode === "Room" ||
+    mode === "Void" ||
+    mode === "Surface";
   const stack = useMemo(() => servedLevels(design), [design]);
   const active = design.active ?? 0;
   const lower = stack[active - 1];
@@ -124,17 +158,26 @@ export function Editor({
   const erase = mode === "Erase";
   const navigate = !!marker && mode === "Select";
   function tool(m: Tool) {
+    setNotice("");
     setMode(m);
     changeSize(null);
     pick(-1);
   }
+  function valid(o: Item) {
+    if (!outdoors || !yard) return true;
+    const message = yardPlacement(plan, yard.layout, o, yard.porch);
+    setNotice(message);
+    return !message;
+  }
   function update(o: Item) {
+    if (!valid(o)) return;
     commit({
       ...plan,
       items: items.map((old, i) => (i === selected ? o : old)),
     });
   }
   function add(o: Item) {
+    if (!valid(o)) return;
     commit({ ...plan, items: [...items, o] });
     pick(items.length);
     setMode("Select");
@@ -174,6 +217,8 @@ export function Editor({
       pan,
       connected,
       lower?.height,
+      yard,
+      ground,
     );
   }, [
     plan,
@@ -192,6 +237,8 @@ export function Editor({
     zoom,
     pan,
     connected,
+    yard,
+    ground,
   ]);
   function point(e: PointerEvent<HTMLCanvasElement>): Point {
     const r = e.currentTarget.getBoundingClientRect();
@@ -212,24 +259,32 @@ export function Editor({
     );
   }
   function hitTest(x: number, y: number) {
-    let rug = -1;
+    let backdrop = -1;
     for (let i = items.length - 1; i >= 0; i--) {
       const object = items[i];
+      if (outdoors && !object.outdoor && !groups.Outdoor.includes(object.kind))
+        continue;
       const [a, b] = dimensions(object);
       const [dx, dy] = object.turn % 2 ? [b, a] : [a, b];
       if (
         Math.abs(x - object.x) * unit <= dx / 2 + 0.06 &&
         Math.abs(y - object.y) * unit <= dy / 2 + 0.06
       ) {
-        if (items[i].kind !== "Rug") return i;
-        rug = i;
+        if (
+          object.kind !== "Rug" &&
+          object.kind !== "Pergola" &&
+          object.kind !== "Parking bay"
+        )
+          return i;
+        if (backdrop < 0) backdrop = i;
       }
     }
-    return rug;
+    return backdrop;
   }
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (!e.isPrimary || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    setNotice("");
     const [x, y] = point(e);
     if (mode === "Pan") {
       const rect = e.currentTarget.getBoundingClientRect();
@@ -240,7 +295,8 @@ export function Editor({
       return;
     }
     if (mode === "Add") {
-      add(snap(plan, item(kind, x, y), unit));
+      const object = snap(plan, item(kind, x, y), unit);
+      add(outdoors ? { ...object, outdoor: true } : object);
       return;
     }
     if (navigate) {
@@ -281,8 +337,20 @@ export function Editor({
     if (!e.isPrimary || !origin.current) return;
     if (mode === "Select" && drag) update(snap(plan, drag, unit));
     if (area) {
-      const next = drawArea(plan, width, stroke(e), mode, strokeWidth);
+      const next =
+        mode === "Surface"
+          ? paintYard(
+              plan,
+              ground,
+              stroke(e),
+              yard?.porch
+                ? [...yard.layout.support, yard.porch]
+                : yard?.layout.support,
+            )
+          : drawArea(plan, width, stroke(e), mode, strokeWidth);
       if (next !== plan) commit(next);
+      else if (mode === "Surface" && yard?.hasSpace)
+        setNotice("Drag a rectangle outside the building and porch.");
     } else if (mode === "Wall" || erase) {
       commit(editWalls(plan, [stroke(e)], erase));
     }
@@ -294,6 +362,11 @@ export function Editor({
     setPreview(null);
   }
   function hint() {
+    if (notice) return notice;
+    if (outdoors && navigate)
+      return "Tap the yard or a room to move the camera.";
+    if (outdoors && !yard?.hasSpace)
+      return "The building fills this lot. Add a border to start your yard.";
     if (navigate)
       return incoming.length || (connected && items.some(isConnection))
         ? "Tap a floor connection to face it. Press F or use the 3D button."
@@ -310,6 +383,10 @@ export function Editor({
     if (mode === "Wall" && preview)
       return (Math.max(preview[2], preview[3]) * unit).toFixed(2) + " m long";
     switch (mode) {
+      case "Surface":
+        return ground === "Lawn"
+          ? "Drag to restore lawn over a surface."
+          : "Drag to draw a " + ground.toLowerCase() + ". Use Lawn to erase.";
       case "Room":
         return "Drag opposite corners to draw a room.";
       case "Floor":
@@ -327,6 +404,10 @@ export function Editor({
           ? `Tap the starting floor to place your ${kind.toLowerCase()}.`
           : "Tap the plan to place your " + kind.toLowerCase() + ".";
       case "Select":
+        if (outdoors)
+          return current
+            ? "Drag to move or adjust the size below."
+            : "Choose a surface to draw or browse outdoor objects.";
         return incoming.length && !current
           ? "Edit faded connections on their starting floor."
           : "Select or drag furniture on the plan.";
@@ -334,51 +415,62 @@ export function Editor({
   }
   return (
     <>
-      <div
-        className="connectionTools"
-        role="group"
-        aria-label="Floor connections"
-      >
-        {connections.map((name) => (
-          <button
-            key={name}
-            title={
-              name === "Elevator"
-                ? "Place an elevator serving all floors above"
-                : "Connect to the next floor"
-            }
-            aria-pressed={mode === "Add" && kind === name}
-            onClick={() => {
-              if (mode === "Add" && kind === name) tool("Select");
-              else {
-                choose(name);
-                tool("Add");
+      {!outdoors && (
+        <div
+          className="connectionTools"
+          role="group"
+          aria-label="Floor connections"
+        >
+          {connections.map((name) => (
+            <button
+              key={name}
+              title={
+                name === "Elevator"
+                  ? "Place an elevator serving all floors above"
+                  : "Connect to the next floor"
               }
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path
-                d={
-                  name === "Stairs"
-                    ? "M2 20h5v-5h5v-5h5V5h5M3 10l6-6M4 4h5v5"
-                    : name === "Ladder"
-                      ? "M6 21 8 3M16 21l2-18M8 6h9M7 10h10M7 14h10M6 18h10"
-                      : "M4 21V9h16v12H4Zm8-12v12M5 6l3-3 3 3m2-3 3 3 3-3"
+              aria-pressed={mode === "Add" && kind === name}
+              onClick={() => {
+                if (mode === "Add" && kind === name) tool("Select");
+                else {
+                  choose(name);
+                  tool("Add");
                 }
-              />
-            </svg>
-            {name}
-          </button>
-        ))}
-      </div>
+              }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path
+                  d={
+                    name === "Stairs"
+                      ? "M2 20h5v-5h5v-5h5V5h5M3 10l6-6M4 4h5v5"
+                      : name === "Ladder"
+                        ? "M6 21 8 3M16 21l2-18M8 6h9M7 10h10M7 14h10M6 18h10"
+                        : "M4 21V9h16v12H4Zm8-12v12M5 6l3-3 3 3m2-3 3 3 3-3"
+                  }
+                />
+              </svg>
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="editBar">
+        {outdoors && (
+          <Catalog
+            outdoors
+            select={(k) => {
+              choose(k);
+              tool("Add");
+            }}
+          />
+        )}
         {(
           [
             ["Select", MousePointer2],
@@ -388,21 +480,23 @@ export function Editor({
             ["Erase", Eraser],
             ["Pan", Hand],
           ] as const
-        ).map(([m, Icon]) => (
-          <button
-            key={m}
-            title={m}
-            aria-label={m}
-            aria-pressed={mode === m}
-            onClick={() => {
-              if (m === "Pan" && zoom === 1) setZoom(1.6);
-              tool(m);
-            }}
-          >
-            <Icon />
-            {m}
-          </button>
-        ))}
+        )
+          .filter(([m]) => !outdoors || m === "Select" || m === "Pan")
+          .map(([m, Icon]) => (
+            <button
+              key={m}
+              title={m}
+              aria-label={m}
+              aria-pressed={mode === m}
+              onClick={() => {
+                if (m === "Pan" && zoom === 1) setZoom(1.6);
+                tool(m);
+              }}
+            >
+              <Icon />
+              {m}
+            </button>
+          ))}
         <button
           aria-label="Snap to grid"
           title="Snap to 10 cm grid"
@@ -438,42 +532,66 @@ export function Editor({
           Redo
         </button>
       </div>
-      <div className="drawMode">
-        <strong>{mode}</strong>
-        {mode === "Floor" || mode === "Void" ? (
-          <>
+      {outdoors ? (
+        <div className="groundTools" role="group" aria-label="Outdoor surfaces">
+          {groundKinds.map((k) => (
             <button
-              aria-pressed={mode === "Floor"}
-              onClick={() => tool("Floor")}
+              key={k}
+              aria-pressed={mode === "Surface" && ground === k}
+              onClick={() => {
+                setGround(k);
+                tool(mode === "Surface" && ground === k ? "Select" : "Surface");
+              }}
             >
-              Add surface
+              <span
+                data-surface={k}
+                style={{ backgroundColor: grounds[k].swatch }}
+              />
+              {k}
             </button>
-            <button aria-pressed={mode === "Void"} onClick={() => tool("Void")}>
-              Cut out
-            </button>
-            <button
-              onClick={() =>
-                commit({ ...plan, floor: undefined, slabs: undefined })
-              }
-            >
-              Auto
-            </button>
-          </>
-        ) : (
-          <span>
-            {grid ? "10 cm snap" : "Free"} · {+width.toFixed(2)} ×{" "}
-            {(h * unit).toFixed(2)} m
-          </span>
-        )}
-        <button
-          className="furnishOpen"
-          aria-haspopup="dialog"
-          onClick={() => setFurnishing(true)}
-        >
-          <WandSparkles />
-          Furnish
-        </button>
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className="drawMode">
+          <strong>{mode}</strong>
+          {mode === "Floor" || mode === "Void" ? (
+            <>
+              <button
+                aria-pressed={mode === "Floor"}
+                onClick={() => tool("Floor")}
+              >
+                Add surface
+              </button>
+              <button
+                aria-pressed={mode === "Void"}
+                onClick={() => tool("Void")}
+              >
+                Cut out
+              </button>
+              <button
+                onClick={() =>
+                  commit({ ...plan, floor: undefined, slabs: undefined })
+                }
+              >
+                Auto
+              </button>
+            </>
+          ) : (
+            <span>
+              {grid ? "10 cm snap" : "Free"} · {+width.toFixed(2)} ×{" "}
+              {(h * unit).toFixed(2)} m
+            </span>
+          )}
+          <button
+            className="furnishOpen"
+            aria-haspopup="dialog"
+            onClick={() => setFurnishing(true)}
+          >
+            <WandSparkles />
+            Furnish
+          </button>
+        </div>
+      )}
       {furnishing && (
         <FurnishDialog
           plan={plan}
@@ -540,7 +658,9 @@ export function Editor({
           </button>
         </div>
       </div>
-      <p className="editHelp">{hint()}</p>
+      <p className="editHelp" role="status">
+        {hint()}
+      </p>
       {linking && !navigate && (
         <div className="connectionInfo">
           {connected ? (
@@ -596,14 +716,16 @@ export function Editor({
         </label>
       )}
       <div className="palette">
-        <Catalog
-          select={(k) => {
-            choose(k);
-            tool("Add");
-          }}
-        />
+        {!outdoors && (
+          <Catalog
+            select={(k) => {
+              choose(k);
+              tool("Add");
+            }}
+          />
+        )}
         <label className="objectSelect">
-          <Armchair />
+          {outdoors ? <Trees /> : <Armchair />}
           <select
             aria-label="Object type"
             value={current?.kind ?? kind}
@@ -622,13 +744,15 @@ export function Editor({
               else tool("Add");
             }}
           >
-            {Object.entries(groups).map(([label, values]) => (
-              <optgroup label={label} key={label}>
-                {values.map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </optgroup>
-            ))}
+            {Object.entries(outdoors ? outdoorGroups : groups).map(
+              ([label, values]) => (
+                <optgroup label={label} key={label}>
+                  {values.map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </optgroup>
+              ),
+            )}
           </select>
           <ChevronDown />
         </label>
@@ -744,7 +868,7 @@ export function Editor({
                 <input
                   type="number"
                   aria-label={"Object " + name}
-                  key={selected + "-" + value}
+                  key={selected + "-" + value + "-" + notice}
                   defaultValue={value}
                   min={
                     i < 2

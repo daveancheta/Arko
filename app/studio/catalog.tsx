@@ -28,6 +28,8 @@ export const groups: Record<string, Kind[]> = {
     "Pool",
     "Pergola",
     "Patio table",
+    "Path light",
+    "Lounger",
   ],
   "Living & dining": [
     "Sofa",
@@ -65,7 +67,22 @@ export const groups: Record<string, Kind[]> = {
   ],
   "Bathroom & laundry": ["Vanity", "Toilet", "Bath", "Shower", "Washer"],
 };
+export const outdoorGroups: Record<string, Kind[]> = {
+  "Garden & lighting": ["Tree", "Hedge", "Planter", "Plant", "Path light"],
+  "Outdoor living": [
+    "Pool",
+    "Lounger",
+    "Pergola",
+    "Bench",
+    "Patio table",
+    "Chair",
+  ],
+  Boundaries: ["Fence", "Gate", "Timber screen", "Railing"],
+  Parking: ["Car", "SUV", "Parking bay"],
+};
 const aliases: Partial<Record<Kind, string>> = {
+  "Path light": "lamp garden bollard lighting",
+  Lounger: "sunbed lounge chair",
   Stairs: "staircase steps stairway",
   Ladder: "loft attic hatch",
   Elevator: "lift shaft",
@@ -86,11 +103,17 @@ function Preview({ kind }: { kind: Kind }) {
   }, [kind]);
   return <canvas width={224} height={160} ref={ref} />;
 }
-export function Catalog({ select }: { select: (kind: Kind) => void }) {
+export function Catalog({
+  select,
+  outdoors,
+}: {
+  select: (kind: Kind) => void;
+  outdoors?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [search, filter] = useState("");
   const [open, setOpen] = useState(false);
-  const matches = Object.entries(groups)
+  const matches = Object.entries(outdoors ? outdoorGroups : groups)
     .map(([label, values]) => ({
       label,
       values: values.filter((k) =>
@@ -112,6 +135,7 @@ export function Catalog({ select }: { select: (kind: Kind) => void }) {
         }}
       >
         <LayoutGrid />
+        {outdoors && "Objects"}
       </button>
       <dialog
         ref={ref}
@@ -120,7 +144,7 @@ export function Catalog({ select }: { select: (kind: Kind) => void }) {
         aria-label="Object library"
       >
         <div className="catalogTop">
-          <h2>Object library</h2>
+          <h2>{outdoors ? "Outdoor objects" : "Object library"}</h2>
           <button
             aria-label="Close library"
             onClick={() => ref.current?.close()}

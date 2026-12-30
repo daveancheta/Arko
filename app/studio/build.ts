@@ -31,7 +31,13 @@ import {
 import { servedLevels, type Stack } from "./levels";
 import { bakeLighting } from "./lighting";
 import { roomLighting } from "./lightmap";
-import { reserveExit, reserveObjects, type Site } from "./site";
+import {
+  reserveApproach,
+  reserveExit,
+  reserveObjects,
+  type Site,
+} from "./site";
+import { frontPorch, grounds, yardAreas } from "./yard";
 
 export type Roof = "Flat" | "Gable";
 export type Design = Stack & {
@@ -110,6 +116,9 @@ export function release(root: T.Object3D) {
 }
 
 function objectFinish(kind: Kind, color: string): Surface {
+  if (kind === "Path light" && color === "#ffe9bc") return "outdoorLit";
+  if (kind === "Lounger" && color !== "#a16c47" && color !== "#403c35")
+    return "cloth";
   if (kind === "Elevator") {
     if (color === "#ffe9bc") return "lit";
     if (color === "#d9d5ca") return "wall";
@@ -283,6 +292,7 @@ function buildLevel(
   const materialBatches = new Map<string, Batch>();
   for (const o of edits) {
     if (opening(o)) continue;
+    if (!below && plan.yard && palette.textured && o.kind === "Tree") continue;
     const [a, b] = dimensions(o);
     const x = o.x * unit - width / 2,
       z = o.y * unit - depth / 2;
@@ -473,11 +483,17 @@ function buildLevel(
     builder.finish("Roof", covers);
   }
   let landing: Rect | undefined;
-  if (!below && site.entry !== null && height > 2.22) {
+  const porchRect = !below ? frontPorch(layout, height) : undefined;
+  if (porchRect && site.entry !== null) {
     const ex = site.entry,
       front = site.front;
     const eave = Math.min(height - 0.12, 2.48);
-    landing = [ex - 1.57, front, 3.14, 1.59];
+    landing = [
+      porchRect[0] * unit - width / 2,
+      front,
+      porchRect[2] * unit,
+      porchRect[3] * unit,
+    ];
     builder.block(
       "#b18860",
       ex,
@@ -493,10 +509,10 @@ function buildLevel(
       "#d4d2c6",
       ex,
       -slabThickness,
-      front + 0.795,
-      3.14,
+      front + landing[3] / 2,
+      landing[2],
       slabThickness,
-      1.59,
+      landing[3],
       "stone",
     );
     for (let i = 0; i < 9; i++) {
@@ -537,11 +553,45 @@ function buildLevel(
   const lighting = [
     roomLighting(house, width, depth, bakeLighting(layout, plan, height)),
   ];
+  const yard =
+    !below && plan.yard ? yardAreas(plan, support, porchRect) : undefined;
+  let plot: Site | undefined;
+  if (yard) {
+    plot = {
+      left: -width / 2,
+      right: width / 2,
+      back: -depth / 2,
+      front: depth / 2,
+      entry: null,
+      exits: [...site.exits],
+      reserved: [[-width / 2, -depth / 2, width, depth]],
+    };
+    reserveObjects(plot, edits, unit, width, depth);
+    for (const [kind, rects] of yard) {
+      if (kind === "Driveway" || kind === "Path")
+        for (const [x, z, w, d] of rects)
+          reserveApproach(plot, [
+            x * unit - width / 2,
+            z * unit - depth / 2,
+            w * unit,
+            d * unit,
+          ]);
+      const { color, surface: finish } = grounds[kind];
+      builder.triangles(color, surface(rects, -slabThickness, 0), finish);
+      builder.finish("Yard_" + kind.replaceAll(" ", "_"), house);
+    }
+  }
   const collision = { ...plan, pixels: layout.collision };
   for (const o of edits) {
     if (!opening(o) && o.kind !== "Rug") paint(collision, bounds(o, unit));
   }
-  const start = () => walkStart(collision, mask, width, []);
+  const start = () =>
+    walkStart(
+      collision,
+      yard ? new Uint8Array(mask.length).fill(1) : mask,
+      width,
+      [],
+    );
   return {
     lighting,
     warnings,
@@ -550,6 +600,15 @@ function buildLevel(
     covers,
     porch,
     site,
+    plot,
+    planting:
+      yard && palette.textured
+        ? {
+            beds: yard.get("Flower bed") ?? [],
+            trees: edits.filter((o) => o.kind === "Tree"),
+            lights: edits.filter((o) => o.kind === "Path light"),
+          }
+        : undefined,
     closed,
     pitched,
     start,
