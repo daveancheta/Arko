@@ -1,4 +1,5 @@
 import * as T from "three";
+import { PoolMaterial } from "./pool";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
@@ -226,6 +227,10 @@ export function createScene(
   let activeRoute: Route | undefined;
   let lastShadow = 0;
   let lastTick = 0;
+  const surfaces: PoolMaterial[] = [];
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion.addEventListener("change", schedule);
+  let rippleTimer = 0;
   function draw() {
     if (disposed) return;
     if (garden && model)
@@ -245,7 +250,19 @@ export function createScene(
         0.28 * span;
       scene.fog.far = scene.fog.near + 45;
     }
+    const animate = surfaces.length && !reducedMotion.matches;
+    if (animate) {
+      const seconds = performance.now() / 1000;
+      for (const surface of surfaces) surface.time.value = seconds;
+    }
     renderer.render(scene, camera);
+    // The regular interaction loop stays on demand. Only visible water
+    // requests another frame when the camera is stationary.
+    window.clearTimeout(rippleTimer);
+    if (animate && surfaces.some((surface) => surface.visibleThisFrame)) {
+      rippleTimer = window.setTimeout(schedule, 30);
+    }
+    for (const surface of surfaces) surface.visibleThisFrame = false;
   }
   function tick(time: number) {
     frame = 0;
@@ -715,6 +732,13 @@ export function createScene(
       pane.needsUpdate = true;
     }
     pane.envMapIntensity = 1.65;
+    for (const surface of surfaces) {
+      if (surface.envMap !== env) {
+        surface.envMap = env;
+        surface.needsUpdate = true;
+      }
+      surface.envMapIntensity = 1.35;
+    }
     if (refreshShadows) shadow();
     else schedule();
   }
@@ -754,6 +778,12 @@ export function createScene(
         }
       }
       model = buildHouse(next, palette, view === "Exterior");
+      surfaces.length = 0;
+      if (webgl)
+        model.house.traverse((part) => {
+          if (part instanceof T.Mesh && part.material instanceof PoolMaterial)
+            surfaces.push(part.material);
+        });
       yardLights = plantYard(model, palette);
       space = view === "Walk" ? model.navigation() : undefined;
       routes = space ? floorRoutes(next, model.blocked) : [];
@@ -866,6 +896,8 @@ export function createScene(
     dispose() {
       disposed = true;
       window.clearTimeout(probeTimer);
+      window.clearTimeout(rippleTimer);
+      reducedMotion.removeEventListener("change", schedule);
       cancelAnimationFrame(frame);
       resize.disconnect();
       window.removeEventListener("keydown", key);

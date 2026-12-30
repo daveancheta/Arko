@@ -54,6 +54,10 @@ export const sizes = {
   "Patio table": [1.1, 1.1],
   "Path light": [0.18, 0.18],
   Lounger: [0.76, 1.95],
+  "Sun lounger": [0.74, 2],
+  "Chaise lounge": [0.88, 1.82],
+  "In-pool lounger": [0.68, 1.78],
+  "Poolside daybed": [1.9, 2.04],
   "Floor lamp": [0.45, 0.45],
   Television: [1.35, 0.3],
   Ottoman: [0.68, 0.68],
@@ -65,6 +69,10 @@ export const sizes = {
   Dishwasher: [0.6, 0.62],
 };
 export type Kind = keyof typeof sizes;
+export const poolSeats = ["Sun lounger", "Chaise lounge", "In-pool lounger", "Poolside daybed"] as const satisfies readonly Kind[];
+export type PoolSeat = (typeof poolSeats)[number];
+export const isPoolSeat = (kind:Kind): kind is PoolSeat => poolSeats.some(k=>k===kind);
+export const poolWater = {width:0.91,depth:0.945, height:0.156};
 export const connections = ["Stairs", "Ladder", "Elevator"] as const;
 // Fraction of the elevator depth reserved for doors and trim on local +Z.
 export const elevatorRecess = 0.03;
@@ -115,6 +123,22 @@ export function openingHeights(o: Item, height: number) {
 export function dimensions(o: Item) {
   const [w, d] = o.span ?? sizes[o.kind];
   return [w * o.scale, opening(o) ? d : d * o.scale];
+}
+
+// Test the wet area, excluding the coping. Both footprints can rotate and
+// can be resized independently. Re-evaluate after every edit to either one.
+export function inPool(seat: Item, items: Item[], unit: number) {
+  if (seat.kind !== "In-pool lounger") return false;
+  const [w,d] = dimensions(seat);
+  const [sx,sz] = seat.turn%2 ? [d,w] : [w,d];
+  return items.some(pool=>{
+    if(pool.kind!=="Pool") return false;
+    const [a,b]=dimensions(pool);
+    const width=a*poolWater.width, depth=b*poolWater.depth;
+    const [px,pz]=pool.turn%2 ? [depth,width] : [width,depth];
+    return Math.abs(seat.x-pool.x)*unit*2+sx<=px+1e-6 &&
+      Math.abs(seat.y-pool.y)*unit*2+sz<=pz+1e-6;
+  });
 }
 export function bounds(o: Item, unit: number): Rect {
   const [a, b] = dimensions(o).map((n) => Math.max(1, Math.round(n / unit)));
@@ -642,6 +666,37 @@ export function parts(kind: Kind, height: number) {
       box("#e9dfc6", 0, 0.305, -0.345, 0.93, 0.13, 0.285);
       box("#78918a", 0, 0.435, -0.39, 0.78, 0.09, 0.135);
       break;
+    case "Sun lounger":
+      slab(oak,0.2,0.07);
+      box(linen,0,0.27,0.16,0.86,0.09,0.64);
+      box(linen,0,0.27,-0.326,0.86,0.48,0.31);
+      box("#477b76",0,0.75,-0.39,0.72,0.09,0.1,true);
+      for(const z of [0.32,0.36]) box("#477b76",0,0.36,z,0.86,0.005,0.018);
+      break;
+    case "Chaise lounge":
+      box("#aa6346",0,0.15,0,1,0.25,1,true);
+      box("#d89670",0.065,0.4,0.06,0.83,0.12,0.83,true);
+      box("#b87b5d",0,0.4,-0.42,0.97,0.42,0.16,true);
+      box("#b87b5d",-0.43,0.4,-0.16,0.13,0.26,0.59,true);
+      box(linen,0.05,0.52,-0.3,0.67,0.16,0.12,true);
+      break;
+    case "In-pool lounger":
+      box(white,0,0,0,1,0.19,1,true);
+      box("#e5e9e6",0,0.19,-0.035,0.81,0.08,0.74,true);
+      box("#538e92",0,0.27,-0.36,0.71,0.08,0.105,true);
+      for(const x of [-0.16,0.16]) box("#5d9294",x,0.27,0,0.08,0.005,0.031,true);
+      break;
+    case "Poolside daybed":
+      slab(oak,0.14,0.16);
+      box(linen,0,0.3,0,0.96,0.2,0.94);
+      for(const side of [-1,1]){
+        box(white,side*0.21,0.5,-0.35,0.4,0.4,0.145,true);
+        box(sage,side*0.29,0.5,-0.22,0.18,0.24,0.11,true);
+        box(oak,side*0.477,0,-0.3,0.046,1.88,0.39);
+      }
+      box("#6e9991",0,0.5,0.32,0.96,0.025,0.17);
+      for (const z of [0.26,0.38]) box(white,0,0.525,z,0.96,0.004,0.014);
+      break;
     case "Bench":
       legs(0.44);
       for (let i = -2; i <= 2; i++) box(oak, 0, 0.44, i * 0.19, 1, 0.055, 0.16);
@@ -650,7 +705,7 @@ export function parts(kind: Kind, height: number) {
       break;
     case "Pool":
       slab("#d8d6c8", 0, 0.14);
-      box("#69bac3", 0, 0.14, 0, 0.91, 0.016, 0.945);
+      box("#69bac3", 0, 0.14, 0, poolWater.width, poolWater.height-0.14, poolWater.depth);
       break;
     case "Pergola":
       for (const x of [-0.46, 0.46])

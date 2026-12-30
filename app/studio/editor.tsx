@@ -41,6 +41,7 @@ import {
   connections,
   dimensions,
   isConnection,
+  inPool,
   snap,
   item,
   opening,
@@ -272,6 +273,7 @@ export function Editor({
       ) {
         if (
           object.kind !== "Rug" &&
+          object.kind !== "Pool" &&
           object.kind !== "Pergola" &&
           object.kind !== "Parking bay"
         )
@@ -400,10 +402,13 @@ export function Editor({
       case "Wall":
         return "Drag to draw a horizontal or vertical wall.";
       case "Add":
+        if(kind==="In-pool lounger") return "Tap inside a pool or place the lounger on dry ground.";
         return connections.some((k) => k === kind)
           ? `Tap the starting floor to place your ${kind.toLowerCase()}.`
           : "Tap the plan to place your " + kind.toLowerCase() + ".";
       case "Select":
+        if(current?.kind==="In-pool lounger")
+          return inPool(drag??current,items,unit) ? "The lounger sits in the water." : "Move the whole lounger inside the pool to set it in water.";
         if (outdoors)
           return current
             ? "Drag to move or adjust the size below."

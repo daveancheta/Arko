@@ -37,10 +37,12 @@ export function courtyard(base: Level & { width: number }) {
       span,
     });
   }
-  place("Pool", 21.6, 9.2, 0, 1, [2.85, 6.55]);
-  place("Lounger", 19.33, 7.6);
-  place("Lounger", 19.33, 10.2);
-  place("Planter", 21.6, 13, 0, 1.3);
+  place("Pool", 21.6, 8.7, 0, 1, [2.85, 6.55]);
+  place("Sun lounger", 19.33, 7.6);
+  place("Chaise lounge", 19.33, 10.2);
+  place("In-pool lounger", 21.1, 6.85);
+  place("Poolside daybed", 21.6, 13.16, 2);
+  place("Planter", 19.33, 5.62, 0, 0.92);
   place("Pergola", 21, 16.35, 0, 1.15);
   place("Patio table", 21, 16.35);
   place("Chair", 21, 15.42);

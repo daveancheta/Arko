@@ -2,7 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { type Batch } from "./build";
 import { type Rect } from "./plan";
-import type { Kind } from "./objects";
+import { poolWater, type Kind } from "./objects";
 import { randomSequence, surfaceUV, type Surface } from "./materials";
 import { contactArea, spans, wallUVs } from "./occlusion";
 
@@ -53,7 +53,7 @@ export function wallShadows(house: T.Group, height: number) {
       shade.addColorStop(0.55, "#00000024");
       shade.addColorStop(1, "#00000000");
       ctx.fillStyle = shade;
-      ctx.fillRect(edge, 0, sign * strip / 2, canvas.height);
+      ctx.fillRect(edge, 0, (sign * strip) / 2, canvas.height);
     }
   }
   for (const mesh of meshes) {
@@ -247,6 +247,317 @@ export function detail(
         0.002,
       );
     }
+  }
+  const teak = "#ae7950",
+    linen = "#f7f0dc",
+    lagoon = "#397a78";
+  if (kind === "Pool") {
+    const w = a * poolWater.width,
+      d = b * poolWater.depth;
+    const side = (a - w) / 2,
+      end = (b - d) / 2;
+    block("#8b918b", 0, 0, 0, a, 0.135, b, 0, "stone");
+    for (const sign of [-1, 1]) {
+      const x = (sign * (a - side)) / 2,
+        z = (sign * (b - end)) / 2;
+      block("#377384", x, 0.135, 0, side, 0.052, d, 0, "ceramic");
+      block("#377384", 0, 0.135, z, a, 0.052, end, 0, "ceramic");
+      const rows = Math.max(1, Math.round(d / 0.55));
+      const cols = Math.max(1, Math.round(a / 0.55));
+      for (let i = 0; i < rows; i++)
+        block(
+          "#e7dfce",
+          x,
+          0.187,
+          ((i + 0.5) * d) / rows - d / 2,
+          side,
+          0.06,
+          d / rows - 0.004,
+          0.006,
+          "stone",
+        );
+      for (let i = 0; i < cols; i++)
+        block(
+          "#e7dfce",
+          ((i + 0.5) * a) / cols - a / 2,
+          0.187,
+          z,
+          a / cols - 0.004,
+          0.06,
+          end,
+          0.006,
+          "stone",
+        );
+    }
+    if (w > 1.3 && d > 2 && end > 0.075) {
+      for (const offset of [-0.25, 0.25]) {
+        const x = 0.22 * w + offset,
+          z = d / 2 + end / 2;
+        cylinder("#c2c9cb", x, 0.247, z, 0.044, 0.02, 0.044, "steel");
+        const path = new T.CatmullRomCurve3([
+          new T.Vector3(x, 0.25, z),
+          new T.Vector3(x, 0.64, z),
+          new T.Vector3(x, 0.76, z - 0.13),
+          new T.Vector3(x, 0.71, z - 0.27),
+          new T.Vector3(x, 0.5, z - 0.34),
+          new T.Vector3(x, 0.14, z - 0.34),
+        ]);
+        add(new T.TubeGeometry(path, 32, 0.021, 12, false), "#dae1e3", "steel");
+      }
+      block(
+        "#b6c1c1",
+        0.22 * w,
+        0.19,
+        d / 2 + end / 2 - 0.34,
+        0.51,
+        0.028,
+        0.08,
+        0.01,
+        "steel",
+      );
+    }
+    return;
+  }
+  if (
+    kind === "Sun lounger" ||
+    kind === "Lounger" ||
+    kind === "In-pool lounger"
+  ) {
+    const wet = kind === "In-pool lounger";
+    const frame = wet ? "#edf4f3" : teak;
+    const finish = wet ? "ceramic" : "grain";
+    const y = wet ? 0.19 : 0.285;
+    for (const sign of [-1, 1]) {
+      for (const z of [-0.34, 0.36])
+        block(
+          frame,
+          sign * 0.39 * a,
+          0,
+          z * b,
+          0.075 * a,
+          y - 0.05,
+          0.065 * b,
+          0.014,
+          finish,
+        );
+      block(
+        frame,
+        sign * 0.39 * a,
+        y - 0.09,
+        0,
+        0.095 * a,
+        0.075,
+        0.97 * b,
+        0.012,
+        finish,
+      );
+    }
+    for (let i = 0; i < 14; i++)
+      block(
+        frame,
+        0,
+        y - 0.035,
+        (i - 6.5) * b * 0.069,
+        a,
+        0.035,
+        b * 0.062,
+        0.008,
+        finish,
+      );
+    block(linen, 0, y, 0.155 * b, a * 0.91, 0.102, 0.64 * b, 0.045, "cloth");
+    const angle = wet ? 0.48 : 0.68;
+    const back = (
+      color: string,
+      rise: number,
+      along: number,
+      width: number,
+      h: number,
+      length: number,
+      surface: Surface,
+    ) =>
+      add(
+        new RoundedBoxGeometry(width, h, length, 3, 0.04)
+          .translate(0, rise, -along * b)
+          .rotateX(angle)
+          .translate(0, y, -0.16 * b),
+        color,
+        surface,
+      );
+    back(frame, -0.015, 0.169, 0.94 * a, 0.04, 0.345 * b, finish);
+    back(linen, 0.055, 0.169, 0.91 * a, 0.108, 0.338 * b, "cloth");
+    back(lagoon, 0.151, 0.273, 0.72 * a, 0.107, 0.096 * b, "cloth");
+    if (!wet) {
+      block(
+        lagoon,
+        0,
+        y + 0.102,
+        0.33 * b,
+        0.92 * a,
+        0.022,
+        0.18 * b,
+        0.01,
+        "cloth",
+      );
+      for (const z of [0.265, 0.395])
+        block(
+          ivory,
+          0,
+          y + 0.124,
+          z * b,
+          0.9 * a,
+          0.002,
+          0.012 * b,
+          0,
+          "cloth",
+        );
+    }
+    return;
+  }
+  if (kind === "Poolside daybed" || kind === "Chaise lounge") {
+    const double = kind === "Poolside daybed";
+    for (const sign of [-1, 1]) {
+      for (const z of [-0.43, 0.43])
+        block(
+          teak,
+          sign * 0.43 * a,
+          0,
+          z * b,
+          0.07 * a,
+          0.19,
+          0.05 * b,
+          0.012,
+          "grain",
+        );
+      if (double) {
+        for (const z of [-0.47, 0.47])
+          block(
+            teak,
+            sign * 0.476 * a,
+            0,
+            z * b,
+            0.045 * a,
+            1.91,
+            0.04 * b,
+            0.009,
+            "grain",
+          );
+        block(
+          teak,
+          sign * 0.476 * a,
+          1.9,
+          0,
+          0.045 * a,
+          0.08,
+          b,
+          0.008,
+          "grain",
+        );
+        block(
+          teak,
+          0,
+          1.9,
+          sign * 0.47 * b,
+          0.91 * a,
+          0.08,
+          0.04 * b,
+          0.008,
+          "grain",
+        );
+      }
+    }
+    block(
+      teak,
+      0,
+      0.145,
+      0,
+      double ? 0.9 * a : a,
+      0.145,
+      0.95 * b,
+      0.029,
+      "grain",
+    );
+    block(
+      double ? linen : "#d89974",
+      0,
+      0.29,
+      0,
+      (double ? 0.89 : 0.97) * a,
+      0.205,
+      0.91 * b,
+      0.075,
+      "cloth",
+    );
+    if (double) {
+      // Sag each fabric panel between the timber supports.
+      for (let i = 0; i < 5; i++) {
+        const canopy = new T.BoxGeometry(0.92 * a, 0.014, 0.18 * b, 24, 1, 2);
+        const p = canopy.attributes.position;
+        for (let j = 0; j < p.count; j++)
+          p.setY(j, p.getY(j) - 0.092 * (1 - (p.getX(j) / (0.46 * a)) ** 2));
+        canopy.computeVertexNormals();
+        add(canopy.translate(0, 1.95, (i - 2) * 0.182 * b), linen, "cloth");
+      }
+      block(
+        lagoon,
+        0,
+        0.495,
+        0.31 * b,
+        0.9 * a,
+        0.028,
+        0.195 * b,
+        0.012,
+        "cloth",
+      );
+      for (const z of [0.24, 0.38])
+        block(ivory, 0, 0.523, z * b, 0.89 * a, 0.003, 0.012 * b, 0, "cloth");
+    } else {
+      block(
+        "#b97050",
+        -0.42 * a,
+        0.45,
+        -0.15 * b,
+        0.16 * a,
+        0.26,
+        0.58 * b,
+        0.06,
+        "cloth",
+      );
+    }
+    block(
+      double ? teak : "#b97050",
+      0,
+      0.4,
+      -0.411 * b,
+      0.9 * a,
+      0.46,
+      0.09 * b,
+      0.035,
+      double ? "grain" : "cloth",
+    );
+    for (const sign of double ? [-1, 1] : [0]) {
+      add(
+        new RoundedBoxGeometry(
+          (double ? 0.424 : 0.78) * a,
+          0.41,
+          0.19,
+          4,
+          0.085,
+        )
+          .rotateX(-0.22)
+          .translate(sign * 0.218 * a, 0.699, -0.29 * b),
+        linen,
+        "cloth",
+      );
+      add(
+        new RoundedBoxGeometry(0.32, 0.3, 0.14, 4, 0.066)
+          .rotateZ(sign * 0.13)
+          .rotateX(-0.3)
+          .translate(sign * 0.306 * a, 0.646, -0.188 * b),
+        lagoon,
+        "cloth",
+      );
+    }
+    return;
   }
   if (
     kind === "Island" ||

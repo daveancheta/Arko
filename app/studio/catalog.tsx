@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { LayoutGrid, X } from "lucide-react";
-import { connections, item, sizes, type Kind } from "./objects";
+import { connections, item, poolSeats, sizes, type Kind } from "./objects";
 import { symbol } from "./drawing";
 
 export const groups: Record<string, Kind[]> = {
@@ -29,6 +29,7 @@ export const groups: Record<string, Kind[]> = {
     "Pergola",
     "Patio table",
     "Path light",
+    ...poolSeats,
     "Lounger",
   ],
   "Living & dining": [
@@ -71,6 +72,7 @@ export const outdoorGroups: Record<string, Kind[]> = {
   "Garden & lighting": ["Tree", "Hedge", "Planter", "Plant", "Path light"],
   "Outdoor living": [
     "Pool",
+    ...poolSeats,
     "Lounger",
     "Pergola",
     "Bench",
@@ -83,6 +85,10 @@ export const outdoorGroups: Record<string, Kind[]> = {
 const aliases: Partial<Record<Kind, string>> = {
   "Path light": "lamp garden bollard lighting",
   Lounger: "sunbed lounge chair",
+  "Sun lounger": "sunbed sun louger sunlounger pool deck chair",
+  "Chaise lounge": "chaise longue reclining sofa lounge chair poolside",
+  "In-pool lounger": "in pool lounger inpool tanning ledge pool chair",
+  "Poolside daybed": "pool side day bed canopy cabana double sunbed",
   Stairs: "staircase steps stairway",
   Ladder: "loft attic hatch",
   Elevator: "lift shaft",

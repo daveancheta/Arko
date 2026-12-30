@@ -274,11 +274,11 @@ export function renderPlan(
   const walls = wallRects(plan);
   fillRects(walls);
   const items = plan.items ?? [];
-  // Rugs stay below furniture even if the user adds one last.
-  for (const rugs of [true, false]) {
+  // Keep seating visible even when the pool or rug was placed last.
+  for (const base of [true, false]) {
     items.forEach((obj, i) => {
       const o = i === selected && drag ? drag : obj;
-      if ((o.kind === "Rug") === rugs)
+      if ((o.kind === "Rug" || o.kind === "Pool") === base)
         symbol(ctx, o, unit, height, i === selected, walls, connected);
     });
   }

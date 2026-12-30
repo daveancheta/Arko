@@ -1,4 +1,5 @@
 import * as T from "three";
+import { addWater } from "./pool";
 import { contactShadows, detail, wallShadows } from "./interior";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -7,6 +8,7 @@ import { floorSurface, wallSurface } from "./floors";
 import {
   bounds,
   isConnection,
+  isPoolSeat,
   opening,
   parts,
   dimensions,
@@ -323,6 +325,11 @@ function buildLevel(
     }
     detail(batch, o.kind, x, z, o.turn, a, b, height);
     if (o.kind !== "Rug") blockers.push(bounds(o, unit));
+    if (o.kind === "Pool") {
+      addWater(house, x, z, a, b, o.turn);
+      continue;
+    }
+    if (isPoolSeat(o.kind) || o.kind === "Lounger") continue;
     for (const [c, u, v, r, w, h, d, round] of parts(o.kind, height)) {
       const glass = c === "#9cc2c8" && o.kind === "Shower";
       const plush =
