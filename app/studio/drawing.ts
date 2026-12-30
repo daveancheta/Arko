@@ -2,7 +2,7 @@ import type { Plan, Rect } from "./plan";
 import { floorRects, wallRects } from "./measured";
 import { fitOpening } from "./architecture";
 import { stairFlight } from "./stairs";
-import { type Item, parts, opening, dimensions } from "./objects";
+import { type Item, parts, opening, dimensions, isConnection } from "./objects";
 
 export function symbol(
   ctx: CanvasRenderingContext2D,
@@ -54,16 +54,48 @@ export function symbol(
       ctx.lineTo(w / 2, 0);
       ctx.stroke();
     }
-  } else if (o.kind === "Stairs") {
-    const { risers } = stairFlight(o, height, connected);
-    ctx.fillStyle = "#d2b493";
+  } else if (o.kind === "Elevator") {
+    ctx.fillStyle = "#e1e6e4";
     box(-w / 2, -d / 2, w, d);
+    ctx.fillStyle = "#f7faf9";
+    box(-w * 0.4, -d * 0.4, w * 0.8, d * 0.8);
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.4, -d * 0.4);
+    ctx.lineTo(w * 0.4, d * 0.4);
+    ctx.moveTo(w * 0.4, -d * 0.4);
+    ctx.lineTo(-w * 0.4, d * 0.4);
+    ctx.stroke();
+    ctx.fillStyle = "#215945";
+    ctx.fillRect(-w * 0.3, d * 0.4, w * 0.6, d * 0.1);
+  } else if (o.kind === "Stairs" || o.kind === "Ladder") {
+    const ladder = o.kind === "Ladder";
+    const risers = ladder ? 5 : stairFlight(o, height, connected).risers;
+    ctx.fillStyle = ladder ? "#ede8da" : "#d2b493";
+    box(-w / 2, -d / 2, w, d);
+    if (ladder) {
+      ctx.fillStyle = "#515649";
+      for (const side of [-1, 1])
+        ctx.fillRect(side * w * 0.38 - w * 0.04, -d / 2, w * 0.08, d);
+    }
     ctx.beginPath();
     for (let i = 1; i < risers; i++) {
       const y = d * (i / risers - 0.5);
       ctx.moveTo(-w / 2, y);
       ctx.lineTo(w / 2, y);
     }
+    ctx.stroke();
+    const size = Math.min(w * 0.2, d * 0.19);
+    ctx.beginPath();
+    ctx.moveTo(0, d * 0.34);
+    ctx.lineTo(0, -d * 0.34);
+    ctx.moveTo(-size, -d * 0.34 + size);
+    ctx.lineTo(0, -d * 0.34);
+    ctx.lineTo(size, -d * 0.34 + size);
+    ctx.lineWidth = Math.max(ink * 1.8, size * 0.26);
+    ctx.strokeStyle = "#fffdf6";
+    ctx.stroke();
+    ctx.lineWidth *= 0.56;
+    ctx.strokeStyle = "#1c5440";
     ctx.stroke();
   } else if (o.kind === "Plant") {
     for (let i = 0; i < 9; i++) {
@@ -174,7 +206,7 @@ export function renderPlan(
     ctx.save();
     ctx.globalAlpha = 0.46;
     for (const o of below.items ?? [])
-      if (o.kind === "Stairs")
+      if (isConnection(o))
         symbol(ctx, o, unit, lowerHeight, false, undefined, true);
     ctx.restore();
   }

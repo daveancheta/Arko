@@ -7,9 +7,15 @@ import {
   type Cut,
 } from "./architecture.ts";
 import { floorRects, wallRects, rasterize } from "./measured.ts";
-import { dimensions, opening, openingHeights, type Item } from "./objects.ts";
+import {
+  dimensions,
+  isConnection,
+  opening,
+  openingHeights,
+  type Item,
+} from "./objects.ts";
 import type { Plan, Rect } from "./plan.ts";
-import { stairVoid } from "./stairs.ts";
+import { landing, stairVoid } from "./stairs.ts";
 
 function overlaps(a: Rect, b: Rect) {
   return (
@@ -22,7 +28,7 @@ function overlaps(a: Rect, b: Rect) {
 
 // Resolve the drawing once per level. The physical meshes use the measured
 // geometry, while navigation and flood filling keep their inexpensive masks.
-export function structure(
+export function measureLevel(
   plan: Plan,
   width: number,
   height: number,
@@ -63,42 +69,85 @@ export function structure(
     cuts.push({ rect, sill, head, item });
   }
   const walls = region([...drawn, ...bridges]);
-  const enclosed = enclosedFloor(walls,unit);
+  const enclosed = enclosedFloor(walls, unit);
   const explicit = floorRects(plan);
   const outline = explicit ?? enclosed;
   // A partial sketch remains editable without roofing an entire property.
   const site = extents([...walls, ...(outline ?? [])], [0, 0, plan.w, plan.h]);
   const support = region([...(outline ?? [site]), ...walls]);
-  const voids: Rect[] = [];
-  for (const o of plan.items ?? []) {
-    if (
-      o.kind === "Stairs" &&
-      walls.some((r) => overlaps(r, stairVoid(o, unit)))
-    )
-      warnings.add("The stair crosses a wall. Check its position.");
-  }
-  for (const o of below?.items ?? []) {
-    if (o.kind !== "Stairs") continue;
-    const hole = stairVoid(o, unit);
-    if (walls.some((r) => overlaps(r, hole))) {
-      warnings.add("A wall crosses the stairwell. Check the upper floor.");
+  const incoming = below?.items?.filter(isConnection) ?? [];
+  const floor = region(
+    support,
+    incoming.map((o) => stairVoid(o, unit)),
+  );
+  // Use the same checks for editor guidance and Walk destinations.
+  const blocked = new Set<Item>();
+  const objects = new Set([...(plan.items ?? []), ...incoming]);
+  for (const o of objects) {
+    if (!isConnection(o)) continue;
+    const upper = incoming.includes(o);
+    const box = landing(o, unit, upper);
+    const well = stairVoid(o, unit);
+    const name =
+      o.kind === "Stairs"
+        ? "stairwell"
+        : o.kind === "Ladder"
+          ? "ladder hatch"
+          : "elevator shaft";
+    const label = o.kind.toLowerCase();
+    let issue: string | undefined;
+    if (!walls.length && !explicit)
+      issue = `Draw a room or slab for the ${label}.`;
+    else if (walls.some((r) => overlaps(r, well)))
+      issue = `A wall crosses the ${name}. Check its position.`;
+    else if (region([well], support).length)
+      issue = `Keep the ${name} within the floor outline.`;
+    else if (dimensions(o)[0] < 0.46)
+      issue = `The ${name} is too narrow for Walk.`;
+    else if (region([box], floor).length || walls.some((r) => overlaps(r, box)))
+      issue = `Leave a clear landing at the ${label}.`;
+    else
+      for (const other of objects) {
+        if (
+          other === o ||
+          other.kind === "Rug" ||
+          other.kind === "Beam" ||
+          other.kind === "Parking bay"
+        )
+          continue;
+        const r = stairVoid(other, unit);
+        if (overlaps(r, box) || overlaps(r, well)) {
+          issue = `Move the ${other.kind.toLowerCase()} clear of the ${label} and landing.`;
+          break;
+        }
+      }
+    if (issue) {
+      blocked.add(o);
+      warnings.add(issue);
     }
-    const [x, z, w, d] = hole;
-    const clear = Math.min(w, d);
-    const landing: Rect = [
-      [x, z - clear, w, clear],
-      [x + w, z, clear, d],
-      [x, z + d, w, clear],
-      [x - clear, z, clear, d],
-    ][((o.turn % 4) + 4) % 4] as Rect;
-    if (
-      region([landing], support).length ||
-      walls.some((r) => overlaps(r, landing))
-    )
-      warnings.add("Check the clear landing at the top of the stair.");
-    voids.push(hole);
   }
-  const floor = region(support, voids);
+  return {
+    unit,
+    walls,
+    cuts,
+    floor,
+    support,
+    site,
+    closed: !!enclosed,
+    warnings,
+    blocked,
+  };
+}
+
+// Off-screen stops only need measured rectangles, never the full masks.
+export function structure(
+  plan: Plan,
+  width: number,
+  height: number,
+  below?: Plan,
+) {
+  const measured = measureLevel(plan, width, height, below);
+  const { walls, floor, cuts, unit, support, site } = measured;
   const trim = skirting(walls, floor, cuts, unit);
   const standing = region(
     walls,
@@ -115,18 +164,11 @@ export function structure(
   const coverage =
     support.reduce((n, r) => n + r[2] * r[3], 0) / (site[2] * site[3]);
   return {
-    unit,
-    walls,
+    ...measured,
     standing,
     trim,
-    cuts,
-    floor,
-    support,
-    site,
     coverage,
     collision,
     mask,
-    closed: !!enclosed,
-    warnings,
   };
 }

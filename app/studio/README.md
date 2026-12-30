@@ -7,16 +7,24 @@ Open `/studio` to edit Garden House or choose **New blank plan** from the projec
 - **New plan** accepts hectares or side lengths in metres. Drag opposite corners with **Room** to set its outer faces, or draw along the centre of a **Wall**. **Snap** rounds points to the nearest 10 cm. Wall thickness is independent of the snap setting and the image grid.
 - **Lot size** adds land around all floors while retaining measured wall, slab and opening dimensions. **Scale width** changes the size of the design. Raster plans start with the precision of the original drawing.
 - **Floor** adds rectangular surfaces to the slab. **Cut out** creates an opening such as a stairwell. **Auto** restores the automatic footprint. The wall eraser works independently.
-- **+ Floor** adds a blank storey at the top. The copy button duplicates the selected storey and the trash button removes it. The grey outline shows walls on the floor below. Width is shared across the building. Height, walls, finishes and objects are separate per storey.
+- **+ Floor** adds a blank storey at the top. The copy button duplicates the selected storey without copying stairs, ladders or elevators. The trash button removes the selected storey. The grey outline shows walls on the floor below.
+- Width is shared across the building. Height, walls, finishes and objects are separate per storey. Scroll past **Wall height** for six floor finishes and seven wall options. Choose a swatch to see its name and preview it on the active floor.
 - Use the grid button beside the object selector to browse the library. Select an object and tap the drawing. The coordinate fields measure the centre from the upper left in metres. Width and depth follow the object when rotated.
 - Select a door or window to adjust its **Head** height above the finished floor. **Sill** sets the bottom of a window. Depth follows the wall when fitted. The default door and standard window heads are 2.1 m, with a 0.9 m sill for standard windows. Each floor's wall height determines its ceiling height.
-- **Exterior** displays and exports the stack. **Interior** and **Walk** isolate the selected floor. Switch floors using the floor selector. Place straight stairs on the lower level. The model automatically cuts the floor above and includes its 18 cm slab in the rise. Check the landing and any warnings before adjusting the stair run. The upper preview shows the incoming flight for orientation.
+- **Exterior** displays and exports the stack. **Interior** and **Walk** isolate the selected floor.
+
+## Connecting floors
+
+- Choose **Stairs**, **Ladder** or **Elevator** below the floor selector, then tap the plan on the starting floor. Rotate the symbol or edit its dimensions and coordinates. To make a matching upper floor, select the connection on the top storey and choose **Build floor above**. This copies the walls, openings and slab without furniture.
+- Stairs and fixed ladders lead to the next floor in the direction of the arrow. The model includes the 18 cm slab in the rise, cuts the opening and adds rails around three sides. Leave both landings clear. The model flags short runs, missing floors and obstructed landings.
+- An elevator serves its starting floor and all floors above it. The dark edge marks the doors. Keep the shaft and its entrance clear on each level. Edit the original symbol to move or remove the shaft and all its stops.
+- Click the project name and choose **Open Loft House sample**. In **Walk** with **Select** active, tap the stairs on the ground-floor drawing and press **F** or tap the destination button. Repeat with the ladder on Floor 2. On Floor 3 tap the elevator symbol, press **F** and return to the ground floor. You can also walk up to each connection and face it. Travel switches directly between landings. The floor selector remains available for editing or inspecting blocked levels.
 
 ## Navigation and export
 
 - **Exterior** includes the roof. **Interior** removes it. Drag to orbit, pinch or scroll to zoom, and use the map icon to look straight down.
 - In **Walk**, drag to look and move using WASD, arrow keys or the on-screen controls. Your eye level is 1.6 m under a standard ceiling. With **Select** active, tap the plan to move to a clear spot near that point. The green marker shows your position and direction.
-- Face a nearby door and press **E**, tap the door itself, or use **Open door** or **Close door**. Step clear if the swing pauses. Door positions are temporary and reset when the model is rebuilt, including when you leave Walk. Use the floor selector to change storeys.
+- Face a nearby door and press **E**, tap the door itself, or use **Open door** or **Close door**. Step clear if the swing pauses. Door positions are temporary and reset when the model is rebuilt, including when you leave Walk or change floors.
 - Use the background menu to compare **Woodland** with **Neighborhood** or switch to **Studio** for a plain backdrop. In **Walk**, tap the floor plan near a window and drag the view to look outside. Use **Lighting** to compare the same scene by day and at dusk.
 - Outdoor scenery is generated locally around the building. The front path follows the front door and planting leaves room at perimeter doors and around outdoor objects. The detailed landscape and PNG export use WebGL 2.
 - GLB carries materials and textures. OBJ exports geometry in metres. Use Interior for an open-top model. Surrounding scenery appears only in PNG captures. Exports are separate from the editable session.

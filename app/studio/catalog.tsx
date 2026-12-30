@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import { LayoutGrid, X } from "lucide-react";
-import { item, sizes, type Kind } from "./objects";
+import { connections, item, sizes, type Kind } from "./objects";
 import { symbol } from "./drawing";
 
 export const groups: Record<string, Kind[]> = {
+  "Floor connections": [...connections],
   "Garage & vehicles": ["Car", "SUV", "Parking bay"],
   Architecture: [
     "Door",
@@ -12,7 +13,6 @@ export const groups: Record<string, Kind[]> = {
     "Glass wall",
     "Timber screen",
     "Limestone panel",
-    "Stairs",
     "Column",
     "Round column",
     "Beam",
@@ -65,6 +65,11 @@ export const groups: Record<string, Kind[]> = {
   ],
   "Bathroom & laundry": ["Vanity", "Toilet", "Bath", "Shower", "Washer"],
 };
+const aliases: Partial<Record<Kind, string>> = {
+  Stairs: "staircase steps stairway",
+  Ladder: "loft attic hatch",
+  Elevator: "lift shaft",
+};
 function Preview({ kind }: { kind: Kind }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -89,7 +94,9 @@ export function Catalog({ select }: { select: (kind: Kind) => void }) {
     .map(([label, values]) => ({
       label,
       values: values.filter((k) =>
-        (label + " " + k).toLowerCase().includes(search.trim().toLowerCase()),
+        (label + " " + k + " " + (aliases[k] ?? ""))
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()),
       ),
     }))
     .filter((g) => g.values.length);

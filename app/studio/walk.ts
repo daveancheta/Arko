@@ -2,6 +2,7 @@ import { extents, region } from "./architecture.ts";
 import { dimensions, opening, type Item } from "./objects.ts";
 import type { Plan, Rect } from "./plan";
 import type { structure } from "./structure";
+import type { Route } from "./routes";
 
 export type Move = "forward" | "back" | "left" | "right";
 export type Point = { x: number; z: number };
@@ -261,6 +262,53 @@ export function nearbyDoor(
       best = door;
       score = cost;
     }
+  }
+  return best;
+}
+
+export function nearbyRoute(
+  space: Space,
+  doors: Door[],
+  routes: Route[],
+  eye: Point,
+  heading: number,
+) {
+  let best: Route | undefined;
+  let nearest = 1.85;
+  for (const route of routes) {
+    const { target, dx, dz } = route;
+    const x = eye.x - target.x,
+      z = eye.z - target.z;
+    const distance = Math.hypot(x, z);
+    if (
+      distance >= nearest ||
+      dx * x + dz * z < 0 ||
+      Math.abs(dx * z - dz * x) > 0.95
+    )
+      continue;
+    if (
+      distance > 0.6 &&
+      x * Math.sin(heading) + z * Math.cos(heading) < distance * 0.4
+    )
+      continue;
+    if (space.blocks.some((block) => crosses(block, eye, target))) continue;
+    if (
+      doors.some((door) => {
+        const p = panel(door);
+        const local = (q: Point) => ({
+          x: (q.x - p.x) * p.cos - (q.z - p.z) * p.sin,
+          z: (q.x - p.x) * p.sin + (q.z - p.z) * p.cos,
+        });
+        return crosses(
+          [-door.width / 2, -door.thickness / 2, door.width, door.thickness],
+          local(eye),
+          local(target),
+        );
+      })
+    )
+      continue;
+    nearest = distance;
+    best = route;
   }
   return best;
 }

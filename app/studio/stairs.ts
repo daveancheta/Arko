@@ -1,5 +1,5 @@
 import type { Batch } from "./build";
-import { dimensions, type Item } from "./objects.ts";
+import { dimensions, parts, type Item } from "./objects.ts";
 import type { Rect } from "./plan";
 
 export const slabThickness = 0.18;
@@ -17,7 +17,7 @@ export function stairFlight(o: Item, height: number, connected: boolean) {
   const rise = connected ? target : height - riser;
   const tread = run / risers;
   const warning = !connected
-    ? "Add a floor above to complete the stair."
+    ? "Add a floor above to connect the levels."
     : tread < 0.26 - 1e-8
       ? `Short stair run. Allow ${(risers * 0.26).toFixed(2)} m for ${risers} steps at 26 cm.`
       : null;
@@ -33,7 +33,91 @@ export function stairVoid(o: Item, unit: number): Rect {
   return [o.x - w / 2, o.y - d / 2, w, d];
 }
 
+// A lift opens onto the same side at every stop. Stairs and ladders
+// enter from the foot of the flight and exit beyond its opposite edge.
+export function landing(o: Item, unit: number, upper: boolean): Rect {
+  const [x, z, w, d] = stairVoid(o, unit);
+  const depth = Math.max(1, Math.min(1.25, dimensions(o)[0])) / unit;
+  const side = (o.turn + (upper && o.kind !== "Elevator" ? 2 : 0)) % 4;
+  const ends: Rect[] = [
+    [x, z + d, w, depth],
+    [x - depth, z, depth, d],
+    [x, z - depth, w, depth],
+    [x + w, z, depth, d],
+  ];
+  return ends[side];
+}
+
+// Guard the three edges of the well, leaving the arrival side open.
+export function buildGuard(batch: Batch, o: Item, x: number, z: number) {
+  const [w, d] = dimensions(o);
+  const turn = o.turn % 4;
+  const cos = [1, 0, -1, 0][turn],
+    sin = [0, 1, 0, -1][turn];
+  const t = Math.min(0.045, w / 5, d / 5);
+  function bar(u: number, v: number, a: number, b: number, rail = false) {
+    // A steel sill ties the uprights to the slab edge.
+    if (rail)
+      batch.block(
+        "#403c35",
+        x + u * cos - v * sin,
+        0,
+        z + u * sin + v * cos,
+        turn % 2 ? b : a,
+        0.036,
+        turn % 2 ? a : b,
+        "metal",
+      );
+    batch.block(
+      rail ? "#a16c47" : "#403c35",
+      x + u * cos - v * sin,
+      rail ? 0.96 : 0.036,
+      z + u * sin + v * cos,
+      turn % 2 ? b : a,
+      rail ? 0.05 : 0.924,
+      turn % 2 ? a : b,
+      rail ? "grain" : "metal",
+    );
+  }
+  const count = Math.max(1, Math.ceil(d / 0.14));
+  for (const side of [-1, 1]) {
+    const u = (side * (w - t)) / 2;
+    bar(u, -t / 2, t, d - t, true);
+    for (let i = 0; i <= count; i++)
+      bar(u, (d - t) * (i / count - 0.5), t * 0.45, t * 0.45);
+  }
+  bar(0, (d - t) / 2, w, t, true);
+  const across = Math.ceil(w / 0.14);
+  for (let i = 1; i < across; i++)
+    bar((w - t) * (i / across - 0.5), (d - t) / 2, t * 0.45, t * 0.45);
+}
+
 type Point = [number, number, number];
+
+export function buildLadder(
+  batch: Batch,
+  o: Item,
+  x: number,
+  z: number,
+  rise: number,
+) {
+  const [width, depth] = dimensions(o);
+  const turn = o.turn % 4;
+  const cos = [1, 0, -1, 0][turn],
+    sin = [0, 1, 0, -1][turn];
+  for (const [color, u, y, v, w, h, d] of parts("Ladder", rise)) {
+    batch.block(
+      color,
+      x + u * width * cos - v * depth * sin,
+      y,
+      z + u * width * sin + v * depth * cos,
+      turn % 2 ? d * depth : w * width,
+      h,
+      turn % 2 ? w * width : d * depth,
+      color === "#a16c47" ? "grain" : "metal",
+    );
+  }
+}
 
 export function buildStair(
   batch: Batch,

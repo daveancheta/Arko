@@ -23,7 +23,10 @@ import {
   Scan,
   DoorOpen,
   DoorClosed,
+  ArrowUpDown,
 } from "lucide-react";
+import { floorName } from "./levels";
+import type { Route, Stop } from "./routes";
 import type { Design } from "./build";
 import type { DoorAction } from "./walk";
 import { defaultLighting } from "./lighting";
@@ -41,9 +44,90 @@ type Props = {
   set: (v: Options) => void;
   sceneRef: RefObject<SceneApi | null>;
   onMarker: (marker: Marker | null) => void;
+  changeFloor: (index: number) => void;
   expanded: boolean;
   expand: () => void;
 };
+
+function TravelAction({
+  route,
+  go,
+}: {
+  route: Route;
+  go: (stop: Stop) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLDialogElement>(null);
+  const { stops, kind } = route;
+  const choose = stops.length > 1;
+  const single = stops[0];
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== "f" ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        document.querySelector("dialog[open]") ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest("input,select,textarea"))
+      )
+        return;
+      event.preventDefault();
+      trigger.current?.click();
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, []);
+  if (!choose && single.blocked)
+    return (
+      <div className="doorAction travelAction" role="status">
+        Check {kind.toLowerCase()} landings
+      </div>
+    );
+  return (
+    <>
+      <button
+        className="doorAction travelAction"
+        ref={trigger}
+        aria-keyshortcuts="F"
+        onClick={() => (choose ? picker.current?.showModal() : go(single))}
+      >
+        <ArrowUpDown />
+        {choose ? "Choose floor" : kind + " to " + floorName(single.floor)}
+        <kbd aria-hidden="true">F</kbd>
+      </button>
+      {choose && (
+        <dialog ref={picker} className="menuDialog" aria-label="Elevator">
+          <div className="dialogHead">
+            <h2>Elevator</h2>
+            <button
+              onClick={() => picker.current?.close()}
+              aria-label="Close elevator"
+            >
+              <X />
+            </button>
+          </div>
+          {stops.map((stop) => (
+            <button
+              key={stop.floor}
+              disabled={stop.blocked}
+              onClick={() => {
+                picker.current?.close();
+                go(stop);
+              }}
+            >
+              <ArrowUpDown />
+              {floorName(stop.floor)}
+              {stop.blocked && <small>Check landing</small>}
+            </button>
+          ))}
+        </dialog>
+      )}
+    </>
+  );
+}
 
 const presets = [
   ["Morning", 8],
@@ -201,6 +285,7 @@ export default function Viewer({
   set,
   sceneRef,
   onMarker,
+  changeFloor,
   expanded,
   expand,
 }: Props) {
@@ -208,10 +293,12 @@ export default function Viewer({
   const [message, status] = useState("");
   const [basic, setBasic] = useState(false);
   const [door, setDoor] = useState<DoorAction>(null);
+  const [route, setRoute] = useState<Route>();
+  const arrival = useRef<Stop | null>(null);
   const { view, setting } = options;
   const walking = view === "Walk";
   useEffect(() => {
-    const scene = createScene(host.current!, onMarker, setDoor);
+    const scene = createScene(host.current!, onMarker, setDoor, setRoute);
     sceneRef.current = scene;
     return () => {
       sceneRef.current = null;
@@ -220,6 +307,11 @@ export default function Viewer({
   }, [sceneRef, onMarker]);
   useEffect(() => {
     const info = sceneRef.current?.update(design, options);
+    const stop = arrival.current;
+    if (stop && stop.floor === (design.active ?? 0)) {
+      sceneRef.current?.walkTo(stop, stop.heading);
+      arrival.current = null;
+    }
     const frame = requestAnimationFrame(() => {
       setBasic(!info?.webgl);
       status(
@@ -368,7 +460,16 @@ export default function Viewer({
           ))}
         </div>
       )}
-      {walking && door ? (
+      {walking && route ? (
+        <TravelAction
+          route={route}
+          go={(stop) => {
+            if (stop.blocked) return;
+            arrival.current = stop;
+            changeFloor(stop.floor);
+          }}
+        />
+      ) : walking && door ? (
         door === "Step back" ? (
           <div className="doorAction" role="status">
             Step clear of the door

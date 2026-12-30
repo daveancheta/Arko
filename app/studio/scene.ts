@@ -6,11 +6,13 @@ import { buildHouse, release, type House, type Design } from "./build";
 import { Finishes } from "./materials";
 import { landscape, clearSightLines, type Landscape } from "./garden";
 import type { Position } from "./footprint";
+import { faceConnection, floorRoutes, type Route } from "./routes";
 import { daylight, defaultLighting, type LightSettings } from "./lighting";
 import {
   doorAngle,
   eyeHeight,
   nearbyDoor,
+  nearbyRoute,
   safeStart,
   slide,
   stride,
@@ -116,6 +118,7 @@ export function createScene(
   host: HTMLDivElement,
   onMarker: (m: Marker | null) => void,
   onDoor: (action: DoorAction) => void,
+  onRoute: (route: Route | undefined) => void,
 ) {
   const scene = new T.Scene(),
     sky = dome();
@@ -213,6 +216,8 @@ export function createScene(
   let space: Space | undefined;
   let leaves: Door[] = [];
   let prompt: DoorAction = null;
+  let routes: Route[] = [];
+  let activeRoute: Route | undefined;
   let lastShadow = 0;
   let lastTick = 0;
   function draw() {
@@ -296,9 +301,10 @@ export function createScene(
       heading,
     });
   }
-  function walkTo(near?: Position) {
+  function walkTo(near?: Position, facing?: number) {
     if (!model || !design || view !== "Walk" || !space) return;
     stop();
+    if (facing !== undefined) heading = facing;
     const preferred = near ?? model.start();
     const half = near ? 0 : 0.5;
     const position = safeStart(space, leaves, {
@@ -331,6 +337,14 @@ export function createScene(
   }
   function updatePrompt() {
     const door = activeDoor();
+    const route =
+      space && !door
+        ? nearbyRoute(space, leaves, routes, camera.position, heading)
+        : undefined;
+    if (activeRoute !== route) {
+      activeRoute = route;
+      onRoute(route);
+    }
     const action = !door
       ? null
       : door.paused
@@ -724,6 +738,7 @@ export function createScene(
       }
       model = buildHouse(next, palette, view === "Exterior");
       space = view === "Walk" ? model.navigation() : undefined;
+      routes = space ? floorRoutes(next, model.blocked) : [];
       leaves = model.hinges.map(({ door }) => door);
       scene.add(
         model.house,
@@ -816,6 +831,10 @@ export function createScene(
     webgl,
     reset,
     walkTo,
+    relocate(point: Position) {
+      const entry = faceConnection(routes, point);
+      walkTo(entry ?? point, entry?.heading);
+    },
     move,
     toggleDoor: () => toggleDoor(),
     save,

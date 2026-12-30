@@ -172,7 +172,14 @@ export function furnishRoom(
       for (const other of occupied) {
         if (
           (other.kind === "Rug") !== (o.kind === "Rug") &&
-          !["Stairs", "Column", "Round column", "Railing"].includes(other.kind)
+          ![
+            "Stairs",
+            "Ladder",
+            "Elevator",
+            "Column",
+            "Round column",
+            "Railing",
+          ].includes(other.kind)
         )
           continue;
         if (

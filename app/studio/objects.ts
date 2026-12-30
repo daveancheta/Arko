@@ -34,6 +34,8 @@ export const sizes = {
   Plant: [0.55, 0.55],
   Rug: [2.8, 1.95],
   Stairs: [1, 4.8],
+  Ladder: [0.8, 0.9],
+  Elevator: [1.8, 1.9],
   Car: [1.85, 4.5],
   SUV: [1.96, 4.85],
   "Parking bay": [2.6, 5.2],
@@ -61,6 +63,10 @@ export const sizes = {
   Dishwasher: [0.6, 0.62],
 };
 export type Kind = keyof typeof sizes;
+export const connections = ["Stairs", "Ladder", "Elevator"] as const;
+export type Connection = (typeof connections)[number];
+export const isConnection = (o: Item): o is Item & { kind: Connection } =>
+  connections.some((kind) => kind === o.kind);
 export type Item = {
   confidence?: number;
   swing?: number;
@@ -771,6 +777,35 @@ export function parts(kind: Kind, height: number) {
       for (let i = 0; i < 15; i++)
         box(oak, 0, 0, (i - 7) / 15, 1, (height * (15 - i)) / 15, 1 / 15);
       break;
+    case "Ladder": {
+      // A fixed ladder at the far edge of the hatch, facing local +Z.
+      const count = Math.max(3, Math.round(height / 0.28));
+      for (const side of [-1, 1]) {
+        box(dark, side * 0.39, 0, -0.31, 0.065, height, 0.095);
+        for (const y of [0.05, height * 0.48, height - 0.1])
+          box(dark, side * 0.39, y, -0.43, 0.057, 0.045, 0.14);
+      }
+      for (let i = 1; i < count; i++)
+        box(oak, 0, (i * height) / count - 0.02, -0.31, 0.72, 0.04, 0.11);
+      break;
+    }
+    case "Elevator": {
+      // Recessed, centre-opening doors and call station on the +Z face.
+      const h = Math.min(2.16, height * 0.86);
+      box("#d9d5ca", 0, 0, -0.015, 1, height, 0.97);
+      box(dark, 0, 0, 0.472, 0.67, h, 0.004);
+      for (const side of [-1, 1]) {
+        box("#b9c1c1", side * 0.146, 0.015, 0.477, 0.286, h - 0.085, 0.006);
+        box("#717978", side * 0.319, 0, 0.486, 0.035, h, 0.028);
+      }
+      box("#717978", 0, h - 0.054, 0.486, 0.604, 0.054, 0.028);
+      box(dark, 0, h + 0.018, 0.475, 0.15, 0.095, 0.01);
+      box("#ffe9bc", 0, h + 0.053, 0.481, 0.061, 0.018, 0.003);
+      box(dark, 0.405, h * 0.45, 0.477, 0.056, 0.2, 0.014);
+      for (const offset of [0.05, 0.12])
+        box("#ffe9bc", 0.405, h * 0.45 + offset, 0.486, 0.019, 0.025, 0.004);
+      break;
+    }
     case "Toilet":
       box(white, 0, 0, 0.09, 0.94, 0.43, 0.8, true);
       box(white, 0, 0, -0.38, 1, 0.82, 0.24);

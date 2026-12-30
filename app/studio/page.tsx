@@ -25,12 +25,22 @@ import {
   Minimize,
   House,
 } from "lucide-react";
-import { levels, focus, resize, emptyPlan, lotGrid, expandLot } from "./levels";
+import {
+  copyStorey,
+  floorName,
+  levels,
+  focus,
+  resize,
+  emptyPlan,
+  lotGrid,
+  expandLot,
+} from "./levels";
 import { example } from "./plan";
+import { loftHouse } from "./loft";
 import { furnished } from "./objects";
 import { Editor } from "./editor";
 import { defaultLighting } from "./lighting";
-import { floors, floorSurface } from "./floors";
+import { floors, floorSurface, walls, wallSurface } from "./floors";
 import type { Design } from "./build";
 import type { FileKind, Marker, Options, SceneApi } from "./scene";
 import "./studio.css";
@@ -45,12 +55,6 @@ const Viewer = dynamic(() => import("./viewer"), {
   ),
 });
 type Project = Design & { title: string; revision?: number };
-const walls = {
-  Chalk: "#fffdf6",
-  Sand: "#e5d4bb",
-  Sage: "#a7b9aa",
-  Slate: "#69767b",
-};
 const sample = (): Project => ({
   title: "Garden House",
   plan: furnished(example()),
@@ -297,8 +301,15 @@ export default function Studio() {
       "Interior",
     );
   }
-  function addFloor(copy: boolean) {
-    const next = { ...list[active], plan: copy ? plan : emptyPlan(plan) };
+  function changeFloor(index: number) {
+    setProject({ ...project, ...focus(list, index) });
+  }
+  function addFloor(mode: "blank" | "copy" | "shell") {
+    const next = {
+      ...list[active],
+      plan:
+        mode === "blank" ? emptyPlan(plan) : copyStorey(plan, mode === "shell"),
+    };
     commit({ ...project, ...focus([...list, next], list.length) });
     setOptions({ ...options, view: "Interior" });
   }
@@ -421,7 +432,7 @@ export default function Studio() {
             <h1>Floor plan</h1>
             <button className="adjust" onClick={() => showMenu("project")}>
               <Layers />
-              {project.title === "Garden House" ? "Sample" : "Project"}
+              {project.title === "Untitled plan" ? "Project" : "Samples"}
             </button>
             <button
               aria-label={
@@ -441,28 +452,26 @@ export default function Studio() {
             <select
               aria-label="Active floor"
               value={active}
-              onChange={(e) =>
-                setProject({ ...project, ...focus(list, +e.target.value) })
-              }
+              onChange={(e) => changeFloor(+e.target.value)}
             >
               {list.map((_, i) => (
                 <option key={i} value={i}>
-                  {i === 0 ? "Ground floor" : "Floor " + (i + 1)}
+                  {floorName(i)}
                 </option>
               ))}
             </select>
             <button
               title="Add blank floor above the building"
               aria-label="Add floor"
-              onClick={() => addFloor(false)}
+              onClick={() => addFloor("blank")}
             >
               <Plus />
               Floor
             </button>
             <button
-              title="Duplicate this floor at the top"
+              title="Copy floor without repeating stairs, ladders or elevators"
               aria-label="Duplicate floor"
-              onClick={() => addFloor(true)}
+              onClick={() => addFloor("copy")}
             >
               <Copy />
             </button>
@@ -496,9 +505,10 @@ export default function Studio() {
               plan.h
             }
             design={project}
+            buildAbove={() => addFloor("shell")}
             marker={options.view === "Walk" ? marker : null}
             relocate={(pos) => {
-              api.current?.walkTo(pos);
+              api.current?.relocate(pos);
               if (fullPlan) closeFullscreen();
               showTab("model");
             }}
@@ -553,7 +563,16 @@ export default function Studio() {
           </div>
           <div className="finishes">
             <div className="choice">
-              <span>Floor</span>
+              <span>
+                Floor
+                <small>
+                  {
+                    Object.entries(floors).find(
+                      ([, color]) => color === finish,
+                    )?.[0]
+                  }
+                </small>
+              </span>
               {Object.entries(floors).map(([name, color]) => (
                 <button
                   aria-label={name}
@@ -569,7 +588,16 @@ export default function Studio() {
               ))}
             </div>
             <div className="choice">
-              <span>Walls</span>
+              <span>
+                Walls
+                <small>
+                  {
+                    Object.entries(walls).find(
+                      ([, color]) => color === wall,
+                    )?.[0]
+                  }
+                </small>
+              </span>
               {Object.entries(walls).map(([name, color]) => (
                 <button
                   aria-label={name}
@@ -577,7 +605,7 @@ export default function Studio() {
                   key={name}
                   aria-pressed={color === wall}
                   style={{ backgroundColor: color }}
-                  className="swatch"
+                  className={"swatch " + wallSurface(color)}
                   onClick={() => commit({ ...project, wall: color })}
                 >
                   {color === wall && <Check />}
@@ -610,6 +638,7 @@ export default function Studio() {
             options={options}
             set={setOptions}
             onMarker={mark}
+            changeFloor={changeFloor}
             expanded={expanded}
             expand={toggleScene}
           />
@@ -640,6 +669,11 @@ export default function Studio() {
           <button onClick={() => replace(sample(), "Exterior")}>
             <House />
             Open Garden House sample
+          </button>
+          <button onClick={() => replace(loftHouse(), "Interior")}>
+            <Layers />
+            Open Loft House sample
+            <strong>3 floors</strong>
           </button>
           <button onClick={() => showMenu("new")}>
             <SquareDashed />

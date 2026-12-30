@@ -1,5 +1,12 @@
 import { extents, region } from "./architecture.ts";
-import { dimensions, opening, type Item, type Kind } from "./objects.ts";
+import {
+  dimensions,
+  isConnection,
+  opening,
+  type Item,
+  type Kind,
+} from "./objects.ts";
+import { landing } from "./stairs.ts";
 import type { Plan, Rect } from "./plan";
 import { structure } from "./structure.ts";
 
@@ -185,16 +192,7 @@ export function detectRooms(
     [below, true],
   ] as const) {
     for (const o of level?.items ?? []) {
-      if (o.kind !== "Stairs") continue;
-      const [x, y, w, d] = footprint(located(o));
-      const landing = Math.max(1, dimensions(o)[0]);
-      const ends: Rect[] = [
-        [x, y + d, w, landing],
-        [x - landing, y, landing, d],
-        [x, y - landing, w, landing],
-        [x + w, y, landing, d],
-      ];
-      doors.push(ends[(o.turn + (top ? 2 : 0)) % 4]);
+      if (isConnection(o)) doors.push(landing(located(o), 1, top));
     }
   }
   // Exclude open land, including explicit exterior slabs. Clip the resulting

@@ -3,16 +3,31 @@ import { contactShadows, detail, wallShadows } from "./interior";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { type Surface, Finishes, surfaceUV } from "./materials";
-import { floorSurface } from "./floors";
-import { bounds, opening, parts, dimensions, type Kind } from "./objects";
+import { floorSurface, wallSurface } from "./floors";
+import {
+  bounds,
+  isConnection,
+  opening,
+  parts,
+  dimensions,
+  type Item,
+  type Kind,
+} from "./objects";
 import { paint, type Plan, type Rect } from "./plan";
 import { walkStart } from "./footprint";
 import { walkSpace, type Door } from "./walk";
 import { region, shell } from "./architecture";
 import { structure } from "./structure";
 import { buildOpening } from "./joinery";
-import { buildStair, stairFlight, slabThickness, stairVoid } from "./stairs";
-import { levels, type Stack } from "./levels";
+import {
+  buildGuard,
+  buildLadder,
+  buildStair,
+  stairFlight,
+  slabThickness,
+  stairVoid,
+} from "./stairs";
+import { servedLevels, type Stack } from "./levels";
 import { bakeLighting } from "./lighting";
 import { roomLighting } from "./lightmap";
 import { reserveExit, reserveObjects, type Site } from "./site";
@@ -94,6 +109,11 @@ export function release(root: T.Object3D) {
 }
 
 function objectFinish(kind: Kind, color: string): Surface {
+  if (kind === "Elevator") {
+    if (color === "#ffe9bc") return "lit";
+    if (color === "#d9d5ca") return "wall";
+    return color === "#403c35" ? "metal" : "steel";
+  }
   if (color === "#a16c47") return "grain";
   if (color === "#403c35" || color === "#b79051") return "metal";
   if (kind === "Column" || kind === "Round column") return "concrete";
@@ -125,6 +145,48 @@ function objectFinish(kind: Kind, color: string): Surface {
   )
     return "ceramic";
   return "plain";
+}
+
+// Keep both rails inside the drawn stair width. Posts sit on the treads,
+// while the sloping wood cap follows the finished floor-to-floor rise.
+function stairRails(
+  batch: Batch,
+  o: Item,
+  x: number,
+  z: number,
+  height: number,
+) {
+  const { width, run, risers, rise, tread, riser } = stairFlight(
+    o,
+    height,
+    true,
+  );
+  if (width < 0.46 || tread < 0.08) return;
+  const angle = (-o.turn * Math.PI) / 2;
+  const slope = Math.atan2(rise, run);
+  const length = Math.hypot(run, rise);
+  for (const side of [-1, 1]) {
+    const edge = (width / 2 - 0.084) * side;
+    const cap = new T.BoxGeometry(0.052, 0.055, length - 0.07)
+      .rotateX(slope)
+      .translate(edge, 0.985 + rise / 2, 0)
+      .rotateY(angle)
+      .translate(x, 0, z);
+    batch.put(surfaceUV(cap, "grain"), "#a16c47", "grain");
+    for (let i = 0; i < risers; i++) {
+      const offset = run / 2 - (i + 0.5) * tread;
+      batch.block(
+        "#403c35",
+        x + edge * Math.cos(angle) + offset * Math.sin(angle),
+        (i + 1) * riser,
+        z - edge * Math.sin(angle) + offset * Math.cos(angle),
+        0.027,
+        0.97 - riser / 2,
+        0.027,
+        "metal",
+      );
+    }
+  }
 }
 
 function buildLevel(
@@ -183,7 +245,7 @@ function buildLevel(
   builder.triangles(
     wall,
     shell(walls, 0, height, cuts, unit, width, depth),
-    "wall",
+    wallSurface(wall),
   );
   builder.finish("Walls", house);
   builder.triangles(wall, surface(trim, 0, 0.095), "paint");
@@ -212,6 +274,11 @@ function buildLevel(
   }
   reserveObjects(site, edits, unit, width, depth);
   builder.finish("Frames", house);
+  for (const o of below?.items ?? []) {
+    if (o.kind === "Stairs" || o.kind === "Ladder")
+      buildGuard(builder, o, o.x * unit - width / 2, o.y * unit - depth / 2);
+  }
+  builder.finish("Landing_rails", house);
   const materialBatches = new Map<string, Batch>();
   for (const o of edits) {
     if (opening(o)) continue;
@@ -221,8 +288,29 @@ function buildLevel(
     const name = o.kind.replaceAll(" ", "_");
     const batch = materialBatches.get(name) ?? new Batch(palette);
     materialBatches.set(name, batch);
+    if (o.kind === "Ladder") {
+      buildLadder(batch, o, x, z, height + (connected ? slabThickness : 0));
+      if (!connected) warnings.add("Add a floor above to connect the levels.");
+      continue;
+    }
+    if (o.kind === "Elevator") {
+      if (!connected && !below?.items?.includes(o))
+        warnings.add("Add a floor above to connect the levels.");
+      if (connected)
+        batch.block(
+          "#d9d5ca",
+          x,
+          height,
+          z,
+          o.turn % 2 ? b : a,
+          slabThickness,
+          o.turn % 2 ? a : b,
+          "wall",
+        );
+    }
     if (o.kind === "Stairs") {
       buildStair(batch, o, x, z, height, connected);
+      if (connected) stairRails(batch, o, x, z, height);
       const { warning } = stairFlight(o, height, connected);
       if (warning) warnings.add(warning);
       continue;
@@ -286,9 +374,7 @@ function buildLevel(
     if (connected) {
       // Walk previews isolate one storey. Keep its intermediate ceiling
       // open at the same stair positions as the upper slab in the full stack.
-      const wells = edits
-        .filter((o) => o.kind === "Stairs")
-        .map((o) => stairVoid(o, unit));
+      const wells = edits.filter(isConnection).map((o) => stairVoid(o, unit));
       builder.triangles(
         wall,
         surface(region(support, wells), height, height + slabThickness),
@@ -456,8 +542,7 @@ function buildLevel(
   ];
   const collision = { ...plan, pixels: layout.collision };
   for (const o of edits) {
-    if (!opening(o) && o.kind !== "Rug" && o.kind !== "Stairs")
-      paint(collision, bounds(o, unit));
+    if (!opening(o) && o.kind !== "Rug") paint(collision, bounds(o, unit));
   }
   const start = () => walkStart(collision, mask, width, []);
   return {
@@ -472,6 +557,7 @@ function buildLevel(
     pitched,
     start,
     hinges,
+    blocked: layout.blocked,
     navigation: () => walkSpace(layout, plan, height, landing),
     unit,
     width,
@@ -480,8 +566,9 @@ function buildLevel(
   };
 }
 export function buildHouse(design: Design, palette: Finishes, exterior = true) {
-  const stack = levels(design);
-  const list = exterior ? stack : [design];
+  const stack = servedLevels(design);
+  const index = exterior ? 0 : (design.active ?? 0);
+  const list = exterior ? stack : [stack[index]];
   // An empty level is a drawing aid, not a full-site slab.
   while (list.length > 1) {
     const last = list[list.length - 1].plan;
@@ -493,7 +580,6 @@ export function buildHouse(design: Design, palette: Finishes, exterior = true) {
       break;
     list.pop();
   }
-  const index = exterior ? 0 : (design.active ?? 0);
   const base = buildLevel(
     { ...design, ...list[0] },
     palette,
@@ -507,10 +593,27 @@ export function buildHouse(design: Design, palette: Finishes, exterior = true) {
   // In the full building, the storey below already owns this geometry.
   const lower = stack[index - 1];
   const context = new T.Group();
-  if (lower?.plan.items?.some((o) => o.kind === "Stairs")) {
+  if (
+    lower?.plan.items?.some((o) => o.kind === "Stairs" || o.kind === "Ladder")
+  ) {
     const flight = new Batch(palette);
     for (const o of lower.plan.items ?? []) {
+      if (o.kind === "Ladder")
+        buildLadder(
+          flight,
+          o,
+          o.x * base.unit - base.width / 2,
+          o.y * base.unit - base.depth / 2,
+          lower.height + slabThickness,
+        );
       if (o.kind !== "Stairs") continue;
+      stairRails(
+        flight,
+        o,
+        o.x * base.unit - base.width / 2,
+        o.y * base.unit - base.depth / 2,
+        lower.height,
+      );
       buildStair(
         flight,
         o,
@@ -529,17 +632,15 @@ export function buildHouse(design: Design, palette: Finishes, exterior = true) {
       lower.height,
       stack[index - 2]?.plan,
     );
+    const wells = (lower.plan.items ?? [])
+      .filter((o) => o.kind === "Stairs" || o.kind === "Ladder")
+      .map((o) => stairVoid(o, base.unit));
+    // Show the floor directly through the wells without a second floating
+    // slab around the isolated upper-floor model.
+    const beneath = region(wells, region(wells, lowerLevel.floor));
     flight.triangles(
       lower.finish,
-      shell(
-        lowerLevel.floor,
-        -slabThickness,
-        0,
-        [],
-        base.unit,
-        base.width,
-        base.depth,
-      ),
+      shell(beneath, -slabThickness, 0, [], base.unit, base.width, base.depth),
       floorSurface(lower.finish),
     );
     flight.finish("Lower_floor", context);

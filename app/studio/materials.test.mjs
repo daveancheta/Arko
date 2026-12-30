@@ -2,15 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as T from "three";
-import { floors, floorSurface } from "./floors.ts";
+import { floors, floorSurface, walls, wallSurface } from "./floors.ts";
 import { Finishes, surfaceUV } from "./materials.ts";
 
-test("the four floor finishes keep their measured repeat at different slab sizes", () => {
+test("the floor finishes keep their measured repeat at different slab sizes", () => {
   for (const [name, surface, metres] of [
     ["Natural oak", "wood", 2.4],
     ["Concrete", "concrete", 2.5],
     ["Walnut", "walnut", 4],
     ["Marble tile", "tile", 3],
+    ["White marble", "quartz", 2.4],
+    ["Woven carpet", "cloth", 0.48],
   ]) {
     assert.equal(floorSurface(floors[name]), surface);
     for (const size of [3, 17]) {
@@ -21,6 +23,14 @@ test("the four floor finishes keep their measured repeat at different slab sizes
       assert.ok(Math.abs(a.distanceTo(b) * metres - size) < 1e-5);
     }
   }
+});
+
+test("wall swatches select the intended material while keeping paint colors", () => {
+  assert.equal(wallSurface(walls.Chalk), "wall");
+  assert.equal(wallSurface(walls.Sage), "wall");
+  assert.equal(wallSurface(walls["Oak veneer"]), "grain");
+  assert.equal(wallSurface(walls["Marble cladding"]), "quartz");
+  assert.equal(wallSurface(walls["Brushed concrete"]), "concrete");
 });
 
 test("glass stays transparent and nonmetallic with or without GPU textures", () => {

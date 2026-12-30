@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import {
   Plus,
   Square,
@@ -19,7 +19,7 @@ import {
   ChevronDown,
   WandSparkles,
 } from "lucide-react";
-import { drawArea, editWalls } from "./levels";
+import { drawArea, editWalls, floorName, servedLevels } from "./levels";
 import { gridCoordinate, strokeRect, wallRects } from "./measured";
 import { fitOpening } from "./architecture";
 import { stairFlight } from "./stairs";
@@ -27,7 +27,9 @@ import type { Rect, Plan } from "./plan";
 import { Catalog, groups } from "./catalog";
 import { FurnishDialog } from "./furnish-dialog";
 import {
+  connections,
   dimensions,
+  isConnection,
   snap,
   item,
   opening,
@@ -53,6 +55,7 @@ type Tool =
   | "Pan";
 type Props = {
   design: Design;
+  buildAbove: () => void;
   commit: (plan: Plan, revealInterior?: boolean) => void;
   undo?: () => void;
   redo?: () => void;
@@ -62,6 +65,7 @@ type Props = {
 
 export function Editor({
   design,
+  buildAbove,
   commit,
   undo,
   redo,
@@ -97,8 +101,12 @@ export function Editor({
   const [grid, setGrid] = useState(true);
   const [furnishing, setFurnishing] = useState(false);
   const area = mode === "Floor" || mode === "Room" || mode === "Void";
-  const lower = design.others?.[(design.active ?? 0) - 1];
-  const connected = (design.active ?? 0) < (design.others?.length ?? 0);
+  const stack = useMemo(() => servedLevels(design), [design]);
+  const active = design.active ?? 0;
+  const lower = stack[active - 1];
+  const connected = active < stack.length - 1;
+  const incoming = lower?.plan.items?.filter(isConnection) ?? [];
+  const linking = current && isConnection(current);
   const heights =
     current && opening(current) ? openingHeights(current, height) : null;
   const host =
@@ -285,26 +293,91 @@ export function Editor({
     setDrag(null);
     setPreview(null);
   }
-  const hint =
-    mode === "Room"
-      ? "Drag opposite corners to draw a room."
-      : mode === "Floor"
-        ? "Drag to add a floor surface."
-        : mode === "Void"
-          ? "Drag to cut a floor opening."
-          : navigate
-            ? "Tap a room to move the camera."
-            : mode === "Pan"
-              ? "Drag the enlarged plan to pan."
-              : mode === "Add"
-                ? "Tap the plan to place your " + kind.toLowerCase() + "."
-                : mode === "Select"
-                  ? "Select or drag furniture on the plan."
-                  : erase
-                    ? "Drag over a wall to cut an opening."
-                    : "Drag to draw a horizontal or vertical wall.";
+  function hint() {
+    if (navigate)
+      return incoming.length || (connected && items.some(isConnection))
+        ? "Tap a floor connection to face it. Press F or use the 3D button."
+        : "Tap a room to move the camera.";
+    if (linking)
+      return current.kind === "Elevator"
+        ? "The doors face the marked edge. Leave space in front on every floor."
+        : "The arrow points up. Leave both ends clear for landings.";
+    if (area && preview) {
+      const a = preview[2] * unit,
+        b = preview[3] * unit;
+      return `${a.toFixed(2)} × ${b.toFixed(2)} m · ${(a * b).toFixed(2)} m²`;
+    }
+    if (mode === "Wall" && preview)
+      return (Math.max(preview[2], preview[3]) * unit).toFixed(2) + " m long";
+    switch (mode) {
+      case "Room":
+        return "Drag opposite corners to draw a room.";
+      case "Floor":
+        return "Drag to add a floor surface.";
+      case "Void":
+        return "Drag to cut a floor opening.";
+      case "Pan":
+        return "Drag the enlarged plan to pan.";
+      case "Erase":
+        return "Drag over a wall to cut an opening.";
+      case "Wall":
+        return "Drag to draw a horizontal or vertical wall.";
+      case "Add":
+        return connections.some((k) => k === kind)
+          ? `Tap the starting floor to place your ${kind.toLowerCase()}.`
+          : "Tap the plan to place your " + kind.toLowerCase() + ".";
+      case "Select":
+        return incoming.length && !current
+          ? "Edit faded connections on their starting floor."
+          : "Select or drag furniture on the plan.";
+    }
+  }
   return (
     <>
+      <div
+        className="connectionTools"
+        role="group"
+        aria-label="Floor connections"
+      >
+        {connections.map((name) => (
+          <button
+            key={name}
+            title={
+              name === "Elevator"
+                ? "Place an elevator serving all floors above"
+                : "Connect to the next floor"
+            }
+            aria-pressed={mode === "Add" && kind === name}
+            onClick={() => {
+              if (mode === "Add" && kind === name) tool("Select");
+              else {
+                choose(name);
+                tool("Add");
+              }
+            }}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path
+                d={
+                  name === "Stairs"
+                    ? "M2 20h5v-5h5v-5h5V5h5M3 10l6-6M4 4h5v5"
+                    : name === "Ladder"
+                      ? "M6 21 8 3M16 21l2-18M8 6h9M7 10h10M7 14h10M6 18h10"
+                      : "M4 21V9h16v12H4Zm8-12v12M5 6l3-3 3 3m2-3 3 3 3-3"
+                }
+              />
+            </svg>
+            {name}
+          </button>
+        ))}
+      </div>
       <div className="editBar">
         {(
           [
@@ -467,18 +540,33 @@ export function Editor({
           </button>
         </div>
       </div>
-      <p className="editHelp">
-        {area && preview
-          ? (preview[2] * unit).toFixed(2) +
-            " × " +
-            (preview[3] * unit).toFixed(2) +
-            " m · " +
-            (preview[2] * preview[3] * unit * unit).toFixed(2) +
-            " m²"
-          : mode === "Wall" && preview
-            ? (Math.max(preview[2], preview[3]) * unit).toFixed(2) + " m long"
-            : hint}
-      </p>
+      <p className="editHelp">{hint()}</p>
+      {linking && !navigate && (
+        <div className="connectionInfo">
+          {connected ? (
+            <span>
+              {current.kind === "Elevator"
+                ? "Elevator serves " +
+                  floorName(active) +
+                  " through " +
+                  floorName(stack.length - 1) +
+                  "."
+                : current.kind +
+                  " to " +
+                  floorName(active + 1) +
+                  " · Automatic opening"}
+            </span>
+          ) : (
+            <>
+              <span>Copy walls, openings and slab without furniture.</span>
+              <button className="soft" onClick={buildAbove}>
+                <Plus />
+                Build floor above
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {(mode === "Wall" || mode === "Room" || erase) && (
         <label className="inline">
           {erase ? "Eraser" : "Thickness"}

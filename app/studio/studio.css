@@ -373,28 +373,38 @@
 .choice span {
   margin-right: auto;
 }
+.choice small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.choice span:has(small) {
+  flex: 1 0 52px;
+  min-width: 0;
+}
+.studio .choice {
+  gap: clamp(7px, 0.7vw, 12px);
+  flex-wrap: wrap;
+}
 .studio .swatch {
   border: 1px solid #0001;
   width: 28px;
   min-height: 28px;
   border-radius: 50%;
   padding: 0;
+  background-position: center;
+  background-size: cover;
+  background-blend-mode: multiply;
 }
-.studio .swatch.tile {
-  background-image: linear-gradient(#76583144 1px, transparent 1px),
-    linear-gradient(90deg, #76583144 1px, transparent 1px);
-  background-size: 10px 9px;
-  background-position: 3px 1px;
-}
-.studio .swatch.wood,
-.studio .swatch.walnut {
-  background-image: repeating-linear-gradient(
-    100deg,
-    #653c211c 0px 1px,
-    transparent 1px 3px,
-    #fff2 3px 5px,
-    transparent 5px 9px
-  );
+.studio .swatch.wood { background-image: url("/materials/oak-color.jpg"); }
+.studio .swatch.walnut { background-image: url("/materials/walnut-color.jpg"); }
+.studio .swatch.concrete { background-image: url("/materials/concrete-color.jpg"); }
+.studio .swatch.tile { background-image: url("/materials/tile-color.jpg"); }
+.studio .swatch.grain { background-image: url("/materials/veneer-color.jpg"); }
+.studio .swatch.quartz { background-image: url("/materials/marble-color.jpg"); }
+.studio .swatch.cloth {
+  background-image: repeating-linear-gradient(45deg, #41332740 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, #41332740 0 1px, transparent 1px 3px);
 }
 .studio .swatch[aria-pressed="true"] {
   outline: 1.5px solid #2a493d;
@@ -673,6 +683,23 @@
   border: 1px solid #ffffff4d;
   border-radius: 13px;
   box-shadow: 0 4px 16px #14262033;
+}
+.studio .travelAction {
+  white-space: normal;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.2;
+  height: auto;
+  min-height: 44px;
+  padding-block: 7px;
+}
+@container (max-width: 840px) {
+  .studio .doorAction.travelAction {
+    left: var(--space);
+    bottom: calc(var(--space) + 62px);
+    transform: none;
+    max-width: calc(100% - 175px);
+  }
 }
 .studio button.doorAction:hover {
   background: var(--accent);
@@ -1233,6 +1260,40 @@
   padding: 4px 6px 4px 10px;
   color: var(--accent);
   font-size: 13px;
+}
+.connectionTools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.studio .connectionTools button {
+  gap: 6px;
+  font-size: 13px;
+  padding: 0 2px;
+  color: var(--accent);
+}
+.studio .connectionTools svg {
+  width: 19px;
+  height: 19px;
+}
+.connectionInfo {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 12px;
+}
+.studio .connectionInfo button {
+  font-weight: 600;
+  padding-inline: 9px;
+  gap: 4px;
+}
+@media (max-width: 390px) {
+  .connectionInfo {flex-wrap: wrap;}
+  .choice span:has(small) {flex-basis: 100%;}
+  .choice small {display:inline; margin-left: 8px;}
 }
 .levelBar select {
   background: transparent;

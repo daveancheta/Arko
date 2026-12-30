@@ -1,5 +1,6 @@
 import { enclosedFloor } from "./architecture.ts";
 import type { Plan, Rect } from "./plan.ts";
+import { isConnection, opening, type Item } from "./objects.ts";
 import {
   clipRect,
   cutRects,
@@ -35,7 +36,37 @@ export function focus(list: Level[], active: number) {
     others: list.filter((_, i) => i !== active),
   };
 }
-export function emptyPlan({ w, h }: Plan): Plan {
+export const floorName = (index: number) =>
+  index === 0 ? "Ground floor" : "Floor " + (index + 1);
+
+// Only the originating floor owns a lift. Derived stops never get written
+// into edit history, so moving or removing the shaft updates every floor.
+export function servedLevels(stack: Stack) {
+  const shafts: Item[] = [];
+  return levels(stack).map((level) => {
+    const { plan } = level;
+    const result = shafts.length
+      ? {
+          ...level,
+          plan: { ...plan, items: [...(plan.items ?? []), ...shafts] },
+        }
+      : level;
+    for (const o of plan.items ?? []) if (o.kind === "Elevator") shafts.push(o);
+    return result;
+  });
+}
+
+export function copyStorey(plan: Plan, shellOnly: boolean): Plan {
+  // Copying an outgoing flight directly over its own opening would put
+  // the next flight in midair. Place the next flight on its own landing.
+  const items = plan.items?.filter((o) =>
+    shellOnly ? opening(o) : !isConnection(o),
+  );
+  if (!shellOnly) return { ...plan, items };
+  const { w, h, walls, pixels, floor, slabs } = plan;
+  return { w, h, walls, pixels, floor, slabs, items };
+}
+export function emptyPlan({ w, h }: Pick<Plan, "w" | "h">): Plan {
   return { w, h, pixels: new Uint8Array(w * h) };
 }
 
@@ -158,7 +189,8 @@ export function drawArea(
       [x, y + stroke, stroke, b - 2 * stroke],
       [x + a - stroke, y + stroke, stroke, b - 2 * stroke],
     ]);
-    if (!plan.floor && enclosedFloor(wallRects(next), width / plan.w)) return next;
+    if (!plan.floor && enclosedFloor(wallRects(next), width / plan.w))
+      return next;
   }
   let base = floorRects(plan);
   if (!base) {
