@@ -64,6 +64,8 @@ export const sizes = {
 };
 export type Kind = keyof typeof sizes;
 export const connections = ["Stairs", "Ladder", "Elevator"] as const;
+// Fraction of the elevator depth reserved for doors and trim on local +Z.
+export const elevatorRecess = 0.03;
 export type Connection = (typeof connections)[number];
 export const isConnection = (o: Item): o is Item & { kind: Connection } =>
   connections.some((kind) => kind === o.kind);
@@ -792,13 +794,14 @@ export function parts(kind: Kind, height: number) {
     case "Elevator": {
       // Recessed, centre-opening doors and call station on the +Z face.
       const h = Math.min(2.16, height * 0.86);
-      box("#d9d5ca", 0, 0, -0.015, 1, height, 0.97);
+      box("#d9d5ca", 0, 0, -elevatorRecess / 2, 1, height, 1 - elevatorRecess);
       box(dark, 0, 0, 0.472, 0.67, h, 0.004);
       for (const side of [-1, 1]) {
         box("#b9c1c1", side * 0.146, 0.015, 0.477, 0.286, h - 0.085, 0.006);
         box("#717978", side * 0.319, 0, 0.486, 0.035, h, 0.028);
       }
       box("#717978", 0, h - 0.054, 0.486, 0.604, 0.054, 0.028);
+      box("#717978", 0, 0, 0.487, 0.603, 0.014, 0.026);
       box(dark, 0, h + 0.018, 0.475, 0.15, 0.095, 0.01);
       box("#ffe9bc", 0, h + 0.053, 0.481, 0.061, 0.018, 0.003);
       box(dark, 0.405, h * 0.45, 0.477, 0.056, 0.2, 0.014);

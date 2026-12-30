@@ -15,7 +15,7 @@ import {
   type Item,
 } from "./objects.ts";
 import type { Plan, Rect } from "./plan.ts";
-import { landing, stairVoid } from "./stairs.ts";
+import { landing, slabOpening, stairVoid } from "./stairs.ts";
 
 function overlaps(a: Rect, b: Rect) {
   return (
@@ -78,7 +78,7 @@ export function measureLevel(
   const incoming = below?.items?.filter(isConnection) ?? [];
   const floor = region(
     support,
-    incoming.map((o) => stairVoid(o, unit)),
+    incoming.map((o) => slabOpening(o, unit)),
   );
   // Use the same checks for editor guidance and Walk destinations.
   const blocked = new Set<Item>();

@@ -1,5 +1,5 @@
 import type { Batch } from "./build";
-import { dimensions, parts, type Item } from "./objects.ts";
+import { dimensions, elevatorRecess, parts, type Item } from "./objects.ts";
 import type { Rect } from "./plan";
 
 export const slabThickness = 0.18;
@@ -31,6 +31,18 @@ export function stairVoid(o: Item, unit: number): Rect {
   const w = (o.turn % 2 ? run : width) / unit;
   const d = (o.turn % 2 ? width : run) / unit;
   return [o.x - w / 2, o.y - d / 2, w, d];
+}
+
+// Keep the finished floor under the lift doors. Placement, collision and
+// approach positions still use the full footprint including the door trim.
+export function slabOpening(o: Item, unit: number): Rect {
+  const rect = stairVoid(o, unit);
+  if (o.kind !== "Elevator") return rect;
+  const axis = o.turn % 2 ? 0 : 1;
+  const inset = rect[axis + 2] * elevatorRecess;
+  rect[axis + 2] -= inset;
+  if (o.turn === 1 || o.turn === 2) rect[axis] += inset;
+  return rect;
 }
 
 // A lift opens onto the same side at every stop. Stairs and ladders

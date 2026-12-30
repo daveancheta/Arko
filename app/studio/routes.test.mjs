@@ -7,7 +7,8 @@ import {
   focus,
   servedLevels,
 } from "./levels.ts";
-import { connections, dimensions, item } from "./objects.ts";
+import { connections, dimensions, item, parts } from "./objects.ts";
+import { region } from "./architecture.ts";
 import { faceConnection, floorRoutes } from "./routes.ts";
 import { loftHouse } from "./loft.ts";
 import { buildGuard, buildLadder, landing, stairVoid } from "./stairs.ts";
@@ -69,7 +70,10 @@ test("all rotations link unobstructed landings in both directions with matching 
       const hole = stairVoid(o, 0.1);
       assert.equal(upper.mask[60 * 120 + 60], 0);
       const area = upper.floor.reduce((a, r) => a + r[2] * r[3], 0);
-      assert.ok(Math.abs(area + hole[2] * hole[3] - 14400) < 1e-5);
+      const shaftFraction = kind === "Elevator" ? 0.97 : 1;
+      assert.ok(
+        Math.abs(area + hole[2] * hole[3] * shaftFraction - 14400) < 1e-5,
+      );
       const routes = list.map((_, i) => floorRoutes(building(list, i))[0]);
       for (const [i, route] of routes.entries()) {
         assert.equal(route.kind, kind);
@@ -93,6 +97,34 @@ test("all rotations link unobstructed landings in both directions with matching 
         );
       }
     }
+});
+
+test("upper floors reach the recessed elevator face at every rotation and size", () => {
+  const [, , , center, , , depth] = parts("Elevator", 2.8)[0];
+  for (const turn of [0, 1, 2, 3]) {
+    const lift = { ...item("Elevator", 57.5, 62.25, turn), span: [2.12, 2.47] };
+    const stack = servedLevels(building([level(lift), level(), level()]));
+    const [x, y, w, d] = stairVoid(lift, 0.1);
+    const inset = ((0.5 - center - depth / 2) * dimensions(lift)[1]) / 0.1;
+    const threshold = [
+      [x, y + d - inset, w, inset],
+      [x, y, inset, d],
+      [x, y, w, inset],
+      [x + w - inset, y, inset, d],
+    ][turn];
+    for (const i of [1, 2]) {
+      const upper = structure(stack[i].plan, 12, 2.8, stack[i - 1].plan);
+      assert.deepEqual(
+        region([threshold], upper.floor),
+        [],
+        "exposed gap on turn " + turn,
+      );
+      assert.deepEqual(
+        region([[x, y, w, d]], upper.floor),
+        region([[x, y, w, d]], [threshold]),
+      );
+    }
+  }
 });
 
 test("lift has one owner, follows edits and serves each storey above the start", () => {

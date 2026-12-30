@@ -23,6 +23,7 @@ import {
   buildGuard,
   buildLadder,
   buildStair,
+  slabOpening,
   stairFlight,
   slabThickness,
   stairVoid,
@@ -297,14 +298,9 @@ function buildLevel(
       if (!connected && !below?.items?.includes(o))
         warnings.add("Add a floor above to connect the levels.");
       if (connected)
-        batch.block(
+        batch.triangles(
           "#d9d5ca",
-          x,
-          height,
-          z,
-          o.turn % 2 ? b : a,
-          slabThickness,
-          o.turn % 2 ? a : b,
+          surface([slabOpening(o, unit)], height, height + slabThickness),
           "wall",
         );
     }
@@ -349,6 +345,7 @@ function buildLevel(
                     ![
                       "Timber screen",
                       "Limestone panel",
+                      "Elevator",
                       "Beam",
                       "Column",
                     ].includes(o.kind)
@@ -374,7 +371,7 @@ function buildLevel(
     if (connected) {
       // Walk previews isolate one storey. Keep its intermediate ceiling
       // open at the same stair positions as the upper slab in the full stack.
-      const wells = edits.filter(isConnection).map((o) => stairVoid(o, unit));
+      const wells = edits.filter(isConnection).map((o) => slabOpening(o, unit));
       builder.triangles(
         wall,
         surface(region(support, wells), height, height + slabThickness),
