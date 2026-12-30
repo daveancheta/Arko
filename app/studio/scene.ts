@@ -22,10 +22,13 @@ function dome() {
       zenith: { value: new T.Color() },
       sun: { value: new T.Vector3() },
       sunlight: { value: 1 },
+      daylight: { value: 1 },
+      sunset: { value: 0 },
+      forest: { value: new T.Color() },
     },
     vertexShader: `
       varying vec3 v;
-      void main(){v=position; gl_Position=projectionMatrix * modelViewMatrix * vec4(position,1.0);}
+      void main(){v=position; gl_Position=(projectionMatrix * modelViewMatrix * vec4(position,1.0)).xyww;}
     `,
     fragmentShader: `
       varying vec3 v;
@@ -33,6 +36,9 @@ function dome() {
       uniform vec3 zenith;
       uniform vec3 sun;
       uniform float sunlight;
+      uniform float daylight;
+      uniform float sunset;
+      uniform vec3 forest;
       float hash(vec2 p){
         vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
         q+=dot(q,q.yzx+33.33);
@@ -45,16 +51,42 @@ function dome() {
       }
       void main(){
         vec3 n=normalize(v);
-        float amount=pow(min(1.,max(n.y,0.)*2.),0.55);
+        float amount=pow(clamp(n.y*1.8,0.,1.),0.57);
         float light=max(0.,dot(n,sun));
-        gl_FragColor=vec4(mix(horizon,zenith,amount)+sunlight*vec3(1.,.78,.46)*(.29*pow(light,9.)+pow(light,340.)),1.);
-        if(n.y>.008){
-           vec2 st=n.xz/max(.01,n.y)*1.12;
-           float density=noise(st)*.52+noise(st*2.16)*.24+noise(st*4.8)*.17+noise(st*10.7)*.07;
-           float clouds=smoothstep(.51,.72,density)*smoothstep(.01,.17,n.y);
-           gl_FragColor.rgb=mix(gl_FragColor.rgb,horizon,clouds*.82);
+        vec3 sunColor=mix(vec3(1.,.88,.68),vec3(1.,.46,.16),sunset);
+        vec3 sky=mix(horizon,zenith,amount)+sunlight*sunColor*(.45*pow(light,10.)+1.35*pow(light,470.)+7.*smoothstep(.99992,.99998,light));
+        if(n.y>.04){
+           vec2 st=n.xz/(n.y+.07)*vec2(.92,1.37);
+           float density=noise(st)*.48+noise(st*2.16)*.25+noise(st*4.8)*.14+noise(st*10.7)*.08+noise(st*21.)*.05;
+           float cloud=smoothstep(.48,.65,density)*smoothstep(.04,.15,n.y);
+           vec3 edge=mix(vec3(1.),sunColor,sunset*.86);
+           vec3 vapor=mix(horizon*.56,edge*(1.+.5*pow(light,8.)),smoothstep(.48,.75,density)*daylight);
+           sky=mix(sky,vapor,cloud*(.28+.62*daylight));
+           if(daylight<.25) {
+             vec2 p=n.xz*240./(n.y+.25);
+             float star=step(.9975,hash(floor(p)))*(1.-smoothstep(.0,.18,length(fract(p)-.5)));
+             sky+=star*(1.-cloud)*(.25-daylight)*smoothstep(.1,.42,n.y);
+           }
         }
+        // Three distant ridge profiles wrap continuously around the dome.
+        // Sample directions, so turning across north never reveals a seam.
+        if(n.y>0. && n.y<.15){
+          vec2 az=n.xz/length(n.xz);
+          float edge=noise(az*130.)*.002+noise(az*407.)*.003;
+          for(int i=0;i<3;i++) {
+            float k=float(i);
+            vec2 p=az*(3.+k*1.6)+k*31.7;
+            float ridge=.041-.019*k+.034*noise(p)+.014*noise(p*2.7)+.009*noise(p*6.3)+.005*noise(p*19.)+edge;
+            float mist=(.58-.23*k)+.11*smoothstep(0.,.032,ridge-n.y);
+            vec3 color=mix(forest*(.68+noise(p*10.+n.y*120.)*.19),horizon,mist);
+            sky=mix(sky,color,1.-smoothstep(ridge-.002,ridge+.002,n.y));
+          }
+        }
+        gl_FragColor=vec4(sky,1.);
         #include <tonemapping_fragment>
+        // Three applies ground fog after tone mapping. Meet the same
+        // linear colour at the horizon at every exposure.
+        gl_FragColor.rgb=mix(forest,gl_FragColor.rgb,smoothstep(0.,.027,n.y));
         #include <colorspace_fragment>
       }
     `,
@@ -62,7 +94,8 @@ function dome() {
     depthWrite: false,
   });
   const sky = new T.Mesh(new T.SphereGeometry(850, 24, 16), material);
-  sky.renderOrder = -1;
+  // Let the opaque scene fill the depth buffer before shading the sky.
+  sky.renderOrder = 100;
   return sky;
 }
 
@@ -148,7 +181,7 @@ export function createScene(
   let view: View = "Exterior",
     setting: Landscape = "Neighborhood",
     lighting = defaultLighting;
-  let garden: T.Group | undefined,
+  let garden: ReturnType<typeof landscape> | undefined,
     landKey = "";
   let glassProbe: T.WebGLCubeRenderTarget | undefined;
   let reflectionKey = "";
@@ -410,10 +443,16 @@ export function createScene(
       .lerp(new T.Color(0x616298), golden);
     skyColors.sun.value.set(...direction);
     skyColors.sunlight.value = direct;
+    skyColors.daylight.value = day;
+    skyColors.sunset.value = golden;
+    const forest = skyColors.forest.value
+      .set(0x162336)
+      .lerp(new T.Color(0x668675), day)
+      .lerp(new T.Color(0x685d5a), golden * 0.8);
     sky.visible = seeSky;
     scene.background = seeSky ? haze : new T.Color(0xefefe9);
     scene.fog = seeSky
-      ? new T.Fog(haze, span * 0.65 + 10, span * 1.5 + 52)
+      ? new T.Fog(forest, span * 0.65 + 10, span * 1.5 + 52)
       : null;
     // Place the sun relative to the building. At night a faint cool key
     // replaces the sun, using the same directional shadow map.
@@ -466,7 +505,9 @@ export function createScene(
       );
     }
     const pane = palette.get("#9cc2c8", "glass");
-    const range = Math.hypot(span * 0.74, model.elevation / 2) + 1.5;
+    const range =
+      Math.hypot(span * 0.74, model.elevation / 2) +
+      (view === "Exterior" ? 5 : 1.5);
     Object.assign(sun.shadow.camera, {
       left: -range,
       right: range,
@@ -492,6 +533,7 @@ export function createScene(
     }
     // The active floor is viewed at local y=0. Keep the ground at grade.
     if (garden) garden.position.y = -model.floorElevation;
+    if (garden?.pools) garden.pools.opacity = automatic * 0.66;
     palette.setLights(lampPower, automatic);
     // Capture the actual sky and planting only when the surroundings change.
     // Keep the building out of its own window reflections.

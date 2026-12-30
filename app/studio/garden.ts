@@ -1,8 +1,55 @@
 import * as T from "three";
-import { type Site, Batch } from "./build";
-import { randomSequence, Finishes } from "./materials";
+import { Batch } from "./build";
+import { randomSequence, Finishes, surfaceUV } from "./materials";
+import { available, perimeter, streetCentre, type Site } from "./site";
 
 export type Landscape = "Neighborhood" | "Woodland" | "Studio";
+
+// Keep the grass texture at its physical scale. A coarse second layer of
+// colour breaks up repetition, with more samples close to the building.
+function lawn(site: Site, finishes: Finishes, group: T.Group) {
+  const { left, right, back, front } = site;
+  const n = 104,
+    rand = randomSequence(409);
+  const g = new T.PlaneGeometry(1, 1, n, n).rotateX(-Math.PI / 2);
+  const pos = g.getAttribute("position");
+  const colors = [];
+  function axis(i: number, lo: number, hi: number) {
+    const t = (i - n / 2) / (n / 2);
+    return (
+      (lo + hi) / 2 +
+      t * ((hi - lo) / 2 + 8 + 28 * t * t + 850 * Math.pow(t, 32))
+    );
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const x = axis(i % (n + 1), left, right),
+      z = axis(Math.floor(i / (n + 1)), back, front);
+    pos.setXYZ(i, x, -0.18, z);
+    const dist = Math.hypot(
+      Math.max(0, left - x, x - right),
+      Math.max(0, back - z, z - front),
+    );
+    const patch =
+      0.48 +
+      0.19 * Math.sin(0.79 * x + 0.26 * z) +
+      0.14 * Math.sin(1.3 * z - 0.2 * x) +
+      0.1 * Math.sin(2.2 * x + z) +
+      0.19 * (rand() - 0.5);
+    const c = new T.Color("#536d42").lerp(new T.Color("#91a459"), patch);
+    c.multiplyScalar(
+      (0.58 + 0.42 * Math.min(dist, 1)) * (1 - 0.33 * Math.min(1, dist / 16)),
+    );
+    colors.push(c.r, c.g, c.b);
+  }
+  g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  const m = finishes.get("#ffffff", "grass").clone();
+  m.vertexColors = true;
+  const ground = new T.Mesh(surfaceUV(g, "grass"), m);
+  ground.name = "Lawn";
+  ground.receiveShadow = true;
+  ground.userData.ownMaterial = true;
+  group.add(ground);
+}
 
 // A branching spray with transparent gaps. Each canopy uses layers at different
 // angles and depths, so its silhouette and dappled shadows change as you orbit.
@@ -100,7 +147,7 @@ class Planting {
     r: number,
   ) {
     const v = new T.Vector3(dx, dy, dz);
-    const g = new T.CylinderGeometry(r * 0.43, r, v.length(), 10, 7);
+    const g = new T.CylinderGeometry(r * 0.43, r, v.length(), 7, 4);
     const points = g.getAttribute("position");
     for (let i = 0; i < points.count; i++) {
       const t = points.getY(i) / v.length() + 0.5;
@@ -116,7 +163,7 @@ class Planting {
       ),
     );
     g.translate(x + dx * 0.5, y + dy * 0.5, z + dz * 0.5);
-    this.builder.put(g, "#635144", "grain");
+    this.builder.put(surfaceUV(g, "grain", true), "#655549", "grain");
   }
   private spray(
     x: number,
@@ -180,31 +227,31 @@ class Planting {
   tree(x: number, z: number, h: number, far = false) {
     const rand = this.rand;
     const palette = [
-      "#657e3d",
-      "#82984a",
-      "#44683b",
-      "#76904a",
-      "#81954e",
-      "#597438",
+      "#637d4f",
+      "#879855",
+      "#426947",
+      "#7b954f",
+      "#819861",
+      "#527857",
     ];
     const offset = Math.floor(rand() * palette.length);
-    const trunk = h * 0.48;
-    this.stem(x, -0.19, z, 0.08, trunk + 0.2, 0.08, h * 0.034);
+    const trunk = h * 0.49;
+    this.stem(x, -0.19, z, 0.08, trunk + 0.2, 0.08, h * 0.024);
     this.shadow(x, z, h * 0.57);
-    const n = far ? 5 : 13;
+    const n = far ? 7 : 13;
     for (let k = 0; k < n; k++) {
       const a = k * 2.4 + rand() * 0.43;
       const reach = h * (0.26 - (0.19 * k) / n) * (0.64 + rand() * 0.4);
       const dx = Math.cos(a) * reach,
         dz = Math.sin(a) * reach;
-      const y = h * (0.24 + (0.185 * k) / n),
-        dy = h * (0.22 + (0.18 * k) / n + rand() * 0.1);
-      this.stem(x, y, z, dx, dy, dz, h * 0.016);
+      const y = h * (0.16 + (0.29 * k) / n),
+        dy = h * (0.18 + (0.21 * k) / n + rand() * 0.12);
+      this.stem(x, y, z, dx, dy, dz, h * 0.011);
       this.spray(
         x + dx,
         y + dy,
         z + dz,
-        h * (0.15 + rand() * 0.08),
+        h * (0.19 + rand() * 0.082),
         far ? 32 : 125,
         palette[(offset + (k % 3)) % palette.length],
       );
@@ -217,14 +264,14 @@ class Planting {
       z,
       r,
       64,
-      this.rand() > 0.5 ? "#66833e" : "#4b6b38",
+      this.rand() > 0.5 ? "#739453" : "#487650",
     );
     this.shadow(x, z, r * 1.5);
   }
   tuft(x: number, z: number, r: number) {
     const rand = this.rand;
-    const base = new T.Color(rand() < 0.4 ? "#99a55e" : "#6b8a49");
-    for (let j = 0; j < 45; j++) {
+    const base = new T.Color(rand() < 0.4 ? "#b7bf78" : "#739960");
+    for (let j = 0; j < 34; j++) {
       const a = rand() * Math.PI * 2;
       const reach = r * rand() * 0.6;
       this.leaf(
@@ -238,6 +285,93 @@ class Planting {
         0.54,
       );
     }
+  }
+  // Combine stems, petals and leaves into the existing vertex-colour batch.
+  private face(a: T.Vector3, b: T.Vector3, c: T.Vector3, tint: T.Color) {
+    const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    if (normal.y < 0) normal.negate();
+    for (const p of [a, b, c]) {
+      this.verts.push(p.x, p.y, p.z);
+      this.normals.push(normal.x, normal.y, normal.z);
+      this.tints.push(tint.r, tint.g, tint.b);
+    }
+  }
+  flowers(x: number, z: number, r: number, lavender: boolean) {
+    const rand = this.rand;
+    this.tuft(x, z, r * 0.63);
+    const stem = new T.Color("#679053");
+    const bloom = new T.Color(lavender ? "#b094ea" : "#fff4df");
+    for (let i = 0; i < 13; i++) {
+      const angle = i * 2.4,
+        length = r * Math.sqrt(rand()) * 0.65;
+      const dx = Math.sin(angle) * length,
+        dz = Math.cos(angle) * length;
+      const tip = new T.Vector3(
+        x + dx,
+        -0.175 + r * (0.75 + rand() * 0.58),
+        z + dz,
+      );
+      const foot = new T.Vector3(x + dx * 0.45, -0.17, z + dz * 0.45);
+      this.face(foot, foot.clone().addScalar(0.005), tip, stem);
+      const color = bloom.clone().multiplyScalar(0.68 + rand() * 0.68);
+      if (lavender) {
+        for (let j = 0; j < 4; j++) {
+          const p = tip
+            .clone()
+            .add(new T.Vector3(dx * j * 0.035, j * 0.029, dz * j * 0.035));
+          const w = 0.027 - j * 0.003;
+          const a = p.clone().add(new T.Vector3(w, 0, 0)),
+            b = p.clone().add(new T.Vector3(-w, 0, 0));
+          const c = p.clone().add(new T.Vector3(0, 0.057, 0));
+          this.face(a, b, c, color);
+          this.face(
+            p.clone().add(new T.Vector3(0, 0, w)),
+            c,
+            p.clone().add(new T.Vector3(0, 0, -w)),
+            color,
+          );
+        }
+      } else {
+        const point = (a: number) =>
+          new T.Vector3(
+            tip.x + 0.038 * Math.sin(a),
+            tip.y + 0.01 + Math.sin(a * 2) * 0.012,
+            tip.z + 0.038 * Math.cos(a),
+          );
+        for (let j = 0; j < 6; j++)
+          this.face(tip, point(j * 1.047), point(j * 1.047 + 0.94), color);
+      }
+    }
+  }
+  rock(x: number, z: number, r: number) {
+    const g = new T.DodecahedronGeometry(1, 0)
+      .scale(r, r * 0.63, r * 0.75)
+      .rotateY(6 * this.rand())
+      .translate(x, -0.15, z);
+    this.builder.put(
+      surfaceUV(g, "stone"),
+      this.rand() > 0.45 ? "#918d7d" : "#b0a897",
+      "stone",
+    );
+    this.shadow(x, z, r * 1.7);
+  }
+  // Broadleaf understorey at the far edge of the lawn. These share the
+  // near shrubs' atlas and don't need individual trunks or draw calls.
+  thicket(x: number, z: number, r: number) {
+    this.spray(x, r * 0.53, z, r, 52, "#476c4b");
+    this.spray(x - 0.6 * r, r * 0.22, z + 0.5 * r, r * 0.73, 32, "#738a45");
+    this.shadow(x, z, r * 1.6);
+  }
+  distant(x: number, z: number, r: number) {
+    this.spray(
+      x,
+      r * 0.55,
+      z,
+      r,
+      52,
+      this.rand() < 0.5 ? "#5a764f" : "#42634c",
+    );
+    this.spray(x + r * 0.36, r * 0.25, z - r * 0.36, r * 0.86, 32, "#416341");
   }
   finish(group: T.Group, map: T.CanvasTexture, owner = false) {
     const cards = new T.BufferGeometry();
@@ -284,6 +418,7 @@ class Planting {
       mesh.userData.ownMaterial = true;
       group.add(mesh);
     }
+    if (!this.shadows.length) return;
     const positions: number[] = [],
       alphas: number[] = [];
     for (let k = 0; k < this.shadows.length; k += 3) {
@@ -361,23 +496,72 @@ function neighbor(
         .translate(x + s * (W / 2 - 0.05) - 0.05, h, z),
       color,
     );
+    b.block("#454941", x, h - 0.09, z + s * 3.56, W + 0.24, 0.19, 0.24);
     for (const dx of [-3, -0.5, 2.6]) {
       for (let y = 0.69; y < h - 1.35; y += 2.72) {
+        const lit = (index + Math.round(dx + y)) % 3 === 0;
         b.block("#494e4a", x + dx, y, z + (s * D) / 2, 1.56, 1.48, 0.12);
         b.block(
-          "#809699",
+          lit ? "#ae8a59" : "#697c7f",
           x + dx,
           y + 0.09,
           z + s * (D / 2 + 0.045),
           1.38,
           1.28,
           0.095,
+          lit ? "outdoorLit" : "plain",
         );
-        b.block("#e9e1d3", x + dx, y, z + s * (D / 2 + 0.12), 0.07, 1.44, 0.04);
+        b.block(
+          "#494e4a",
+          x + dx,
+          y,
+          z + s * (D / 2 + 0.105),
+          0.055,
+          1.44,
+          0.04,
+        );
+        b.block(
+          color,
+          x + dx,
+          y - 0.05,
+          z + s * (D / 2 + 0.08),
+          1.69,
+          0.07,
+          0.23,
+          "wall",
+        );
       }
     }
-    for (const dz of [-1.65, 1.5])
-      b.block("#556363", x + (s * W) / 2, 0.74, z + dz, 0.08, 1.34, 1.55);
+    for (const dz of [-1.65, 1.5]) {
+      const u = x + (s * W) / 2;
+      for (let y = 0.74; y < h - 1.35; y += 2.72) {
+        const lit = (index % 2 === 0) === dz > 0;
+        b.block("#494e4a", u, y, z + dz, 0.13, 1.37, 1.6);
+        b.block(
+          lit ? "#ae8a59" : "#697c7f",
+          u + s * 0.066,
+          y + 0.08,
+          z + dz,
+          0.02,
+          1.21,
+          1.44,
+          lit ? "outdoorLit" : "plain",
+        );
+        b.block("#494e4a", u + s * 0.08, y, z + dz, 0.04, 1.35, 0.045);
+        b.block("#494e4a", u + s * 0.08, y + 0.97, z + dz, 0.04, 0.045, 1.52);
+        b.block(
+          color,
+          u + s * 0.08,
+          y - 0.06,
+          z + dz,
+          0.24,
+          0.08,
+          1.72,
+          "wall",
+        );
+        b.block("#494e4a", u + s * 0.17, y + 1.45, z + dz, 0.4, 0.08, 1.81);
+      }
+    }
   }
   b.block("#725239", x + 1.07, 0, z + (front * D) / 2, 0.96, 2.2, 0.1);
   b.block(
@@ -393,9 +577,62 @@ function neighbor(
   b.block(color, x + 2.7, h + 0.2, z - 1, 0.8, 2, 0.72);
 }
 
+// Bake a radial falloff into the ground and paving at each path light.
+// The clock only changes the intensity of this one additive mesh.
+class Garden extends T.Group {
+  pools?: T.MeshBasicMaterial;
+  pathLights(points: [number, number][], entry: number, front: number) {
+    if (!points.length) return;
+    const positions: number[] = [],
+      colors: number[] = [],
+      indices: number[] = [];
+    for (const [x, z] of points) {
+      for (const path of [false, true]) {
+        const n = 16;
+        for (let i = 0; i <= n; i++)
+          for (let j = 0; j <= n; j++) {
+            const u = path
+              ? entry - 0.87 + (1.74 * i) / n
+              : x - 1.25 + (2.5 * i) / n;
+            const v = path
+              ? front + 1.61 + (3.42 * j) / n
+              : z - 1.25 + (2.5 * j) / n;
+            const strength =
+              Math.max(0, 1 - Math.hypot(x - u, z - v) / 1.25) ** 2;
+            const at = positions.length / 3;
+            positions.push(u, path ? -0.076 : -0.177, v);
+            colors.push(strength, strength * 0.57, strength * 0.21);
+            if (i < n && j < n)
+              indices.push(
+                at,
+                at + 1,
+                at + n + 1,
+                at + 1,
+                at + n + 2,
+                at + n + 1,
+              );
+          }
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    this.pools = new T.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    });
+    const light = new T.Mesh(geo, this.pools);
+    light.userData.ownMaterial = true;
+    this.add(light);
+  }
+}
+
 export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
   const batch = new Batch(finishes);
-  const group = new T.Group(),
+  const group = new Garden(),
     plants = new Planting(batch);
   const { left, right, front, back, entry } = site;
   const mid = (left + right) / 2;
@@ -415,7 +652,8 @@ export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
     return node;
   }
   function tree(x: number, z: number, height: number, far = false) {
-    const node = obstacle(x, z, height * 0.29, height * 1.14);
+    if (!available(site, x, z, height * 0.15)) return;
+    const node = obstacle(x, z, height * (far ? 0.52 : 0.29), height * 1.14);
     const b = new Batch(finishes),
       p = new Planting(b, foliageRand);
     p.tree(x, z, height, far);
@@ -423,37 +661,58 @@ export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
     b.finish("Tree", node);
   }
   function home(x: number, z: number, index: number, side: number) {
+    if (!available(site, x, z, 5.2, 4.4)) return;
     const node = obstacle(x, z, 6.25, index % 3 === 0 ? 7.5 : 4.85),
       b = new Batch(finishes);
     neighbor(b, x, z, index, side);
     b.finish("Neighbor", node);
   }
-  batch.block("#738e56", mid, -0.24, 0, 1400, 0.06, 1400, "grass");
-  const street = front + 10;
+  lawn(site, finishes, group);
+  const street = streetCentre(site);
   if (setting === "Neighborhood") {
-    batch.block("#737575", mid, -0.19, street, 260, 0.025, 6.2, "wall");
+    const streetLength = right - left + 208;
+    batch.block(
+      "#636567",
+      mid,
+      -0.19,
+      street,
+      streetLength,
+      0.025,
+      6.2,
+      "concrete",
+    );
     for (const s of [-1, 1]) {
-      batch.block("#d5d2c4", mid, -0.18, street + s * 3.2, 250, 0.12, 0.28);
+      batch.block(
+        "#b8b6ab",
+        mid,
+        -0.18,
+        street + s * 3.2,
+        streetLength,
+        0.12,
+        0.28,
+      );
       batch.block(
         "#d9d6cb",
         mid,
         -0.18,
         street + s * 4.1,
-        250,
+        streetLength,
         0.1,
         1.56,
         "stone",
       );
       for (let i = -5; i <= 5; i++) {
-        const x = i * 16;
+        const x = mid + i * 16;
         if (s === -1 && x > left - 10 && x < right + 10) continue;
         home(x, street + s * 12, i + 6 + (s === 1 ? 1 : 0), -s);
         tree(x + 5.4, street + s * 7.9, 5 + rand() * 3.1, true);
       }
     }
-    for (let i = -4; i <= 4; i++) home(i * 15, back - 14, i + 6, 1);
+    for (let i = -4; i <= 4; i++) home(mid + i * 15, back - 14, i + 6, 1);
     for (const x of [left - 3.25, right + 3.25]) {
       const length = front - back + 5;
+      if (!available(site, x, (front + back) / 2 - 1, 0.12, length / 2))
+        continue;
       for (let j = 0; j < 6; j++)
         batch.block(
           "#9e8566",
@@ -473,16 +732,51 @@ export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
       tree(x, back - 6 - rand() * 2, 4.4 + rand() * 4.5, true);
     }
   } else {
-    for (let j = 0; j < 52; j++) {
-      const a = j * 2.4;
-      const r = Math.max(right - left, front - back) * 0.73 + 6 + rand() * 16;
-      if (Math.cos(a) > 0.75) continue;
-      tree(
-        mid + Math.sin(a) * r,
-        (front + back) * 0.5 + Math.cos(a) * r,
-        6 + rand() * 8,
-        true,
-      );
+    // Merge distant crowns by sector. An orbit can temporarily hide the
+    // closest sector without discarding the forest behind the building.
+    const horizonRand = randomSequence(494);
+    const sectors = 12,
+      step = (2 * Math.PI) / sectors;
+    const radius = Math.hypot(right - left, front - back) * 0.5 + 24;
+    const mz = (back + front) * 0.5;
+    for (let i = 0; i < sectors; i++) {
+      const angle = i * step;
+      const belt = new Planting(batch, horizonRand);
+      const centerX = mid + Math.sin(angle) * radius,
+        centerZ = mz + Math.cos(angle) * radius;
+      let count = 0;
+      for (let j = 0; j < 7; j++) {
+        const a = angle + step * ((j + 0.5) / 7 - 0.5),
+          d = radius + 5 * horizonRand();
+        const x = mid + Math.sin(a) * d,
+          z = mz + Math.cos(a) * d;
+        if (!available(site, x, z, 5)) continue;
+        belt.distant(x, z, 2.6 + 2.2 * horizonRand());
+        count++;
+      }
+      if (count)
+        belt.finish(
+          obstacle(centerX, centerZ, radius * step * 0.5 + 4, 9),
+          leafMap,
+        );
+    }
+    // Stagger the woodland on all four sides, including the view from
+    // the front windows. Keep a clearing between the house and the trees.
+    for (let j = 0; j < 40; j++) {
+      const a = j * 2.4,
+        dx = Math.sin(a),
+        dz = Math.cos(a);
+      const offset = 8 + rand() * 18;
+      const x = mid + dx * (offset + (right - left) * 0.72);
+      const z = (front + back) / 2 + dz * (offset + (front - back) * 0.72);
+      tree(x, z, 4.8 + rand() * 8, true);
+    }
+    for (const { x, z, dx, dz } of perimeter(site, 1, 60)) {
+      const dist = 7 + rand() * 5;
+      const u = x + dx * dist,
+        v = z + dz * dist;
+      if (available(site, u, v, 2.4))
+        plants.thicket(u, v, 0.65 + rand() * 0.84);
     }
   }
   for (const s of [-1, 1]) {
@@ -493,22 +787,60 @@ export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
       front + (s === -1 ? 2.1 : -1.25),
       s === -1 ? 6.6 : 5.2,
     );
-    for (let i = 0; i < 17; i++) {
-      const z = back + rand() * (front - back);
-      plants.hedge(edge + s * (1.3 + rand() * 1.7), z, 0.38 + rand() * 0.45);
+  }
+  for (const { x, z, dx, dz } of perimeter(site, 0.54, 108)) {
+    if (dz === 1 && entry !== null && Math.abs(x - entry) < 1.94) continue;
+    const t = dx ? z : x;
+    const drift = 0.5 + 0.5 * Math.sin(t * 1.47 + dx * 3);
+    const depth = 1.25 + 0.46 * drift;
+    if (
+      !available(
+        site,
+        x + dx * 1.25,
+        z + dz * 1.25,
+        dx ? 1.05 : 0.49,
+        dx ? 0.49 : 1.05,
+      )
+    )
+      continue;
+    const shrub = 0.36 + rand() * 0.15 + 0.15 * (1 - drift);
+    plants.hedge(x + dx * 0.75, z + dz * 0.75, shrub);
+    if (rand() < 0.33)
+      plants.rock(x + dx * depth, z + dz * depth, 0.17 + rand() * 0.22);
+    if (drift > 0.25)
+      plants.flowers(
+        x + dx * (depth - 0.1),
+        z + dz * (depth - 0.1),
+        0.29 + rand() * 0.15,
+        drift > 0.58,
+      );
+    for (let j = 0; j < 4; j++) {
+      const spread = rand() * 0.54 - 0.27,
+        reach = depth - 0.4 + rand() * 0.67;
+      plants.tuft(
+        x + dx * reach + dz * spread,
+        z + dz * reach + dx * spread,
+        0.16 + rand() * 0.26,
+      );
+    }
+    if (dx || dz === -1) {
+      const far = 2.1 + rand() * 0.47;
+      if (available(site, x + dx * far, z + dz * far, 0.96))
+        plants.hedge(x + dx * far, z + dz * far, 0.48 + 0.41 * drift);
     }
   }
-  for (let x = left - 0.5; x < right + 0.5; x += 0.48) {
-    if (entry !== null && Math.abs(x - entry) < 1.85) continue;
-    plants.hedge(x, front + 0.55, 0.29 + rand() * 0.35);
-    for (let j = 0; j < 5; j++)
-      plants.tuft(
-        x + rand() * 0.4,
-        front + 1 + rand() * 0.62,
-        0.22 + rand() * 0.38,
-      );
-  }
-  if (entry !== null) {
+  if (entry !== null && available(site, entry, front + 3.32, 0.9, 1.73, true)) {
+    const lights: [number, number][] = [];
+    batch.block(
+      "#58574c",
+      entry,
+      -0.18,
+      front + 3.32,
+      1.79,
+      0.046,
+      3.46,
+      "stone",
+    );
     for (let i = 0; i < 7; i++)
       batch.block(
         "#e5dfce",
@@ -517,24 +849,29 @@ export function landscape(site: Site, setting: Landscape, finishes: Finishes) {
         front + 1.84 + i * 0.495,
         1.74,
         0.1,
-        0.45,
+        0.457,
         "stone",
       );
     for (const s of [-1, 1]) {
-      for (let j = 0; j < 18; j++)
-        plants.tuft(
-          entry + s * (1.05 + rand() * 0.3),
-          front + 1.55 + rand() * 3.32,
-          0.28,
-        );
+      for (let j = 0; j < 16; j++) {
+        const x = entry + s * (1.08 + rand() * 0.22),
+          z = front + 1.67 + j * 0.204;
+        if (!available(site, x, z, 0.22)) continue;
+        plants.tuft(x, z, 0.26);
+        if (j % 3 === 0) plants.flowers(entry + s * 1.46, z, 0.26, j % 2 === 0);
+        if (j % 4 === 1) plants.rock(entry + s * 1.62, z, 0.19);
+      }
       for (let i = 0; i < 2; i++) {
         const x = entry + s * 1.21,
           z = front + 1.7 + i * 2.54;
+        if (!available(site, x, z, 0.12)) continue;
+        lights.push([x, z]);
         batch.block("#303931", x, -0.17, z, 0.095, 0.53, 0.095);
         batch.block("#ffe7ae", x, 0.36, z, 0.095, 0.12, 0.095, "outdoorLit");
         batch.block("#303931", x, 0.48, z, 0.11, 0.027, 0.11);
       }
     }
+    group.pathLights(lights, entry, front);
   }
   plants.finish(group, leafMap, true);
   batch.finish("Garden", group);

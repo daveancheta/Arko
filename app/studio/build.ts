@@ -14,18 +14,12 @@ import { buildStair, stairFlight, slabThickness, stairVoid } from "./stairs";
 import { levels, type Stack } from "./levels";
 import { bakeLighting } from "./lighting";
 import { roomLighting } from "./lightmap";
+import { reserveExit, reserveObjects, type Site } from "./site";
 
 export type Roof = "Flat" | "Gable";
 export type Design = Stack & {
   width: number;
   roof: Roof;
-};
-export type Site = {
-  left: number;
-  right: number;
-  front: number;
-  back: number;
-  entry: number | null;
 };
 
 // Keep draw calls proportional to the material palette rather than the object count.
@@ -165,6 +159,8 @@ function buildLevel(
     front: z0 + D,
     back: z0,
     entry: null,
+    reserved: [],
+    exits: [],
   };
   const house = new T.Group(),
     covers = new T.Group(),
@@ -208,9 +204,10 @@ function buildLevel(
       (vertical ? w : d) * unit,
       height,
     );
-    if (o.kind === "Door" && !vertical && Math.abs(z - site.front) < 0.38)
-      site.entry = x;
+    if (o.kind === "Door")
+      reserveExit(site, x, z, (vertical ? d : w) * unit, !!vertical);
   }
+  reserveObjects(site, edits, unit, width, depth);
   builder.finish("Frames", house);
   const materialBatches = new Map<string, Batch>();
   for (const o of edits) {
