@@ -1,6 +1,6 @@
 # Arko floor plan studio
 
-Open `/studio` to edit Garden House or choose **New blank plan** from the project menu. Draw walls and place objects directly in the editor. Reloading the tab clears the editing session.
+Open `/studio` to edit Courtyard House. The project menu also offers Garden House, Loft House, and **New blank plan**. Draw walls and place objects directly in the editor. Reloading the tab clears the editing session.
 
 ## Drawing and storeys
 

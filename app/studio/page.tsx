@@ -58,7 +58,7 @@ const Viewer = dynamic(() => import("./viewer"), {
   ),
 });
 type Project = Design & { title: string; revision?: number };
-const sample = (): Project => ({
+const gardenHouse = (): Project => ({
   title: "Garden House",
   plan: furnished(example()),
   width: 12,
@@ -67,6 +67,11 @@ const sample = (): Project => ({
   wall: walls.Chalk,
   roof: "Flat",
 });
+
+function courtyardHouse(): Project {
+  const garden = gardenHouse();
+  return { ...garden, ...courtyard(garden) };
+}
 
 function Measurement({
   label,
@@ -247,7 +252,7 @@ function Modal({
 }
 
 export default function Studio() {
-  const [project, setProject] = useState(sample);
+  const [project, setProject] = useState(courtyardHouse);
   const [editingYard, setEditingYard] = useState(false);
   const [past, history] = useState<Project[]>([]);
   const [future, forward] = useState<Project[]>([]);
@@ -313,7 +318,7 @@ export default function Studio() {
     const { w, h } = lotGrid(width, depth);
     replace(
       {
-        ...sample(),
+        ...gardenHouse(),
         height: 2.8,
         title: "Untitled plan",
         revision: (project.revision ?? 0) + 1,
@@ -732,16 +737,11 @@ export default function Studio() {
       )}
       {menu === "project" && (
         <Modal title="Project" close={() => showMenu(null)}>
-          <button onClick={() => replace(sample(), "Exterior")}>
+          <button onClick={() => replace(gardenHouse(), "Exterior")}>
             <House />
             Open Garden House sample
           </button>
-          <button
-            onClick={() => {
-              const garden = sample();
-              replace({ ...garden, ...courtyard(garden) }, "Exterior");
-            }}
-          >
+          <button onClick={() => replace(courtyardHouse(), "Exterior")}>
             <Trees />
             Open Courtyard House sample
             <strong>Outdoors</strong>
