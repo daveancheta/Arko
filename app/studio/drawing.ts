@@ -130,7 +130,7 @@ export function symbol(
       ctx.stroke();
     }
   } else {
-    for (const [c, x, , z, s, , t, round] of parts(o.kind, height)) {
+    for (const [c, x, , z, s, , t, round] of parts(o.kind, height, o.workstation)) {
       const color =
         c === "#a16c47"
           ? "#d2b493"

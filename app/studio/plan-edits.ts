@@ -209,14 +209,49 @@ function requestedRoom(text: string, rooms: Room[]) {
 }
 
 export function propose(input: FloorInput, edits: unknown, prompt = "") {
-  if (!Array.isArray(edits) || !edits.length || edits.length > 8)
+  if (!Array.isArray(edits) || edits.length > 8)
+    throw new Error("Invalid proposal. Try a shorter request.");
+  const numbers = [...prompt.matchAll(/\broom\s*#?\s*(\d+)\b/gi)];
+  const singleRoom = numbers.length === 1 ? Number(numbers[0][1]) : undefined;
+  const computerOffice =
+    /\b(developer|programmer|coding|software|computer|workstations?)\b/i.test(
+      prompt,
+    ) && /\boffice\b/i.test(prompt);
+  const wantsConversion =
+    /\b(?:make|turn|convert|change|transform|redesign)\b[^.!?]*\broom\s*#?\s*\d+\s+(?:(?:look|feel)\s+)?(?:(?:like|into|to|as)\s+)?(?:an?\s+)?(?:\w+\s+){0,3}office\b/i.test(
+      prompt,
+    ) && !/\b(?:not|never|keep|without|don['’]t)\b/i.test(prompt);
+  // A numbered office conversion owns the desk groups. Small models may
+  // expand it into redundant removals and disconnected floor-level PCs.
+  const steps =
+    singleRoom && computerOffice && wantsConversion
+      ? [
+          { action: "convert", room: singleRoom, purpose: "Office" },
+          ...edits.filter(
+            (e) =>
+              e?.action === "add" &&
+              ![
+                "Desk",
+                "Computer",
+                "Office chair",
+                "Dining table",
+                "Chair",
+                "Bookshelf",
+                "Rug",
+                "Plant",
+              ].includes(e.kind),
+          ),
+        ]
+      : edits;
+  if (!steps.length)
     throw new Error(
       "Try a room number, a furniture change, or a new layout with bedroom and bathroom counts.",
     );
   let plan = input.plan;
   const { width, height, below } = input,
     changes: string[] = [];
-  for (const edit of edits) {
+  const cleared = new Set<string>();
+  for (const edit of steps) {
     if (!edit || typeof edit !== "object") throw new Error("Invalid edit.");
     const { action, kind, purpose } = edit;
     if (action === "layout") {
@@ -224,7 +259,7 @@ export function propose(input: FloorInput, edits: unknown, prompt = "") {
         throw new Error(
           "Request a change to that room without replacing the floor.",
         );
-      if (edits.length !== 1)
+      if (steps.length !== 1)
         throw new Error(
           "Request a new layout on its own, then edit individual rooms.",
         );
@@ -239,7 +274,9 @@ export function propose(input: FloorInput, edits: unknown, prompt = "") {
     const { unit, rooms } = detectRooms(plan, width, height, below);
     let items = [...(plan.items ?? [])];
     const explicit =
-      edits.length === 1 ? requestedRoom(prompt, rooms) : undefined;
+      singleRoom ??
+      (steps.length === 1 ? requestedRoom(prompt, rooms) : undefined);
+    if (explicit === 0) throw new Error("Room numbers start at 1.");
     const id = integer(explicit ?? edit.room ?? 0, rooms.length, 0);
     const room = rooms[id - 1];
     const metres = (o: Item) => ({ ...o, x: o.x * unit, y: o.y * unit });
@@ -271,15 +308,28 @@ export function propose(input: FloorInput, edits: unknown, prompt = "") {
               (o) => !editable(o) || o.outdoor || !inside(target, footprint(o)),
             )
           : target.existing;
-        const added = furnishRoom({ ...target, existing }, use);
+        const workstations =
+          replace && use === "Office" && computerOffice
+            ? /\b(?:tables|desks|workstations|computers)\b/i.test(prompt)
+              ? 2
+              : 1
+            : 0;
+        const added = furnishRoom({ ...target, existing }, use, workstations);
+        const desks = added.filter((o) => o.workstation).length;
+        if (workstations && !desks)
+          throw new Error(
+            "There isn’t space for a computer desk and chair in this room.",
+          );
         if (!added.length) continue;
         const before = items.length;
         if (replace)
-          items = items.filter(
-            (o) => o.outdoor || !editable(o) || !belongs(o, target),
-          );
+          items = items.filter((o) => {
+            if (o.outdoor || !editable(o) || !belongs(o, target)) return true;
+            cleared.add(id + "/" + o.kind);
+            return false;
+          });
         changes.push(
-          `Room ${rooms.indexOf(target) + 1} · ${use} · add ${added.length} items${replace ? ", remove " + (before - items.length) : ""}`,
+          `Room ${rooms.indexOf(target) + 1} · ${use}${desks ? " with " + desks + " computer desk" + (desks === 1 ? "" : "s") : ""} · add ${added.length} items${replace ? ", remove " + (before - items.length) : ""}`,
         );
         items.push(...added.map((o) => toGrid(o, unit)));
       }
@@ -292,6 +342,7 @@ export function propose(input: FloorInput, edits: unknown, prompt = "") {
       )
         throw new Error("Choose a supported furniture or garden object.");
       const count = integer(edit.count ?? 1, 8);
+      if (action === "remove" && cleared.has(id + "/" + kind)) continue;
       const selected = items
         .filter((o) => o.kind === kind && (!room || belongs(o, room)))
         .slice(0, count);

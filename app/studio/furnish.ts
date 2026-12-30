@@ -141,6 +141,7 @@ function clearance(o: Item) {
 export function furnishRoom(
   room: Room,
   purpose: Purpose = room.purpose,
+  workstations = 0,
 ): Item[] {
   if (purpose === "Keep as is" || purpose === "Hallway") return [];
   const added: Item[] = [];
@@ -405,7 +406,20 @@ export function furnishRoom(
       break;
     }
     case "Office": {
-      if (!find("Desk")) {
+      if (workstations) {
+        for (let i = 0; i < workstations; i++) {
+          if (
+            !alongWall(
+              [
+                { ...item("Desk", 0, 0.325), workstation: true },
+                item("Office chair", 0, 1.06, 2),
+              ],
+              workstations > 1,
+            )
+          )
+            break;
+        }
+      } else if (!find("Desk")) {
         if (find("Office chair")) against("Desk");
         else
           alongWall([item("Desk", 0, 0.325), item("Office chair", 0, 1.06, 2)]);

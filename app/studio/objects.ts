@@ -81,6 +81,7 @@ export const isConnection = (o: Item): o is Item & { kind: Connection } =>
   connections.some((kind) => kind === o.kind);
 export type Item = {
   outdoor?: boolean;
+  workstation?: boolean;
   confidence?: number;
   swing?: number;
   hinge?: number;
@@ -535,7 +536,7 @@ export type Part = [
   boolean,
 ];
 // Horizontal coordinates are fractions of the footprint. Vertical distances are metres.
-export function parts(kind: Kind, height: number) {
+export function parts(kind: Kind, height: number, workstation = false) {
   const out: Part[] = [];
   const oak = "#a16c47",
     dark = "#403c35",
@@ -849,6 +850,15 @@ export function parts(kind: Kind, height: number) {
         kind === "Chair" ? 0.43 : kind === "Coffee table" ? 0.36 : 0.74;
       legs(top);
       slab(oak, top, 0.06);
+      if (kind === "Desk" && workstation) {
+        // The monitor and peripherals move and rotate with the desktop.
+        box(dark, 0, 0.8, -0.19, 0.18, 0.018, 0.24);
+        box(dark, 0, 0.818, -0.23, 0.035, 0.2, 0.05);
+        box("#1d242a", 0, 0.93, -0.2, 0.48, 0.39, 0.064);
+        box("#253e51", 0, 0.945, -0.165, 0.46, 0.36, 0.008);
+        box("#273038", 0, 0.8, 0.2, 0.31, 0.022, 0.225);
+        box("#273038", 0.21, 0.8, 0.2, 0.045, 0.035, 0.15);
+      }
       if (kind === "Chair") box(oak, 0, 0.45, -0.44, 1, 0.45, 0.11);
       break;
     }

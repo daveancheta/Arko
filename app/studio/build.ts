@@ -333,7 +333,7 @@ function buildLevel(
       continue;
     }
     if (isPoolSeat(o.kind) || o.kind === "Lounger") continue;
-    for (const [c, u, v, r, w, h, d, round] of parts(o.kind, height)) {
+    for (const [c, u, v, r, w, h, d, round] of parts(o.kind, height, o.workstation)) {
       const glass = c === "#9cc2c8" && o.kind === "Shower";
       const plush =
         ["Sofa", "Armchair", "Bed"].includes(o.kind) &&
