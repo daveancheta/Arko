@@ -2,7 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Batch } from "./build";
-import { type Finishes, projectUV, type Surface } from "./materials";
+import { type Finishes, surfaceUV, type Surface } from "./materials";
 import { type Item, openingHeights } from "./objects";
 
 const graphite = "#373c3a";
@@ -37,7 +37,7 @@ export function buildOpening(
       .translate(u, y + h / 2, v)
       .rotateY(rotation)
       .translate(x, 0, z);
-    batch.put(part, color, surface);
+    batch.put(surfaceUV(part, surface, h > width), color, surface);
   }
 
   // Rails meet the stiles at their inside faces. Keeping the surround inside
@@ -149,7 +149,7 @@ export function buildOpening(
     v,
   );
   const panel = new T.Mesh(
-    projectUV(leaf, 1.6, true),
+    surfaceUV(leaf, "grain", true),
     palette.get("#a16c47", "grain"),
   );
   panel.name = "Door_leaf";
@@ -196,7 +196,7 @@ export function buildOpening(
     );
   }
   const hardware = new T.Mesh(
-    mergeGeometries(fittings),
+    mergeGeometries(fittings.map((part) => surfaceUV(part, "metal"))),
     palette.get("#b79051", "metal"),
   );
   hardware.name = "Door_hardware";

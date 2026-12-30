@@ -30,6 +30,7 @@ import { example } from "./plan";
 import { furnished } from "./objects";
 import { Editor } from "./editor";
 import { defaultLighting } from "./lighting";
+import { floors, floorSurface } from "./floors";
 import type { Design } from "./build";
 import type { FileKind, Marker, Options, SceneApi } from "./scene";
 import "./studio.css";
@@ -44,11 +45,6 @@ const Viewer = dynamic(() => import("./viewer"), {
   ),
 });
 type Project = Design & { title: string; revision?: number };
-const floors = {
-  "Natural oak": "#e0b988",
-  Concrete: "#c4c0b6",
-  Walnut: "#9b6949",
-};
 const walls = {
   Chalk: "#fffdf6",
   Sand: "#e5d4bb",
@@ -559,7 +555,7 @@ export default function Studio() {
                   key={name}
                   aria-pressed={color === finish}
                   style={{ backgroundColor: color }}
-                  className={"swatch " + (name === "Concrete" ? "" : "wood")}
+                  className={"swatch " + floorSurface(color)}
                   onClick={() => commit({ ...project, finish: color })}
                 >
                   {color === finish && <Check />}

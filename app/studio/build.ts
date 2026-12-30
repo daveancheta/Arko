@@ -2,7 +2,8 @@ import * as T from "three";
 import { contactShadows, detail, wallShadows } from "./interior";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { type Surface, Finishes, projectUV } from "./materials";
+import { type Surface, Finishes, surfaceUV } from "./materials";
+import { floorSurface } from "./floors";
 import { bounds, opening, parts, dimensions, type Kind } from "./objects";
 import { paint, type Plan, type Rect } from "./plan";
 import { walkStart } from "./footprint";
@@ -26,7 +27,6 @@ export type Site = {
   back: number;
   entry: number | null;
 };
-export const floorColors = ["#e0b988", "#c4c0b6", "#9b6949"];
 
 // Keep draw calls proportional to the material palette rather than the object count.
 export class Batch {
@@ -54,7 +54,7 @@ export class Batch {
         2,
       ),
     );
-    this.put(projectUV(g, surface === "grain" ? 1.6 : 2.6), color, surface);
+    this.put(surfaceUV(g, surface), color, surface);
   }
   block(
     color: string,
@@ -71,7 +71,7 @@ export class Batch {
       .rotateX(tilt)
       .translate(x, y + h / 2, z);
     if (surface !== "plain")
-      projectUV(g, surface === "grass" ? 3.8 : 2.6, surface === "grain");
+      surfaceUV(g, surface, surface === "grain" && h > w);
     this.put(g, color, surface);
   }
   finish(name: string, target: T.Group) {
@@ -101,8 +101,14 @@ export function release(root: T.Object3D) {
 function objectFinish(kind: Kind, color: string): Surface {
   if (color === "#a16c47") return "grain";
   if (color === "#403c35" || color === "#b79051") return "metal";
+  if (kind === "Column" || kind === "Round column") return "concrete";
+  if (kind === "Shower" && color === "#fcfaf4") return "tile";
+  if (["Island", "Counter", "Sink"].includes(kind) && color === "#eae3d6")
+    return "quartz";
+  if (kind === "Sink" && color === "#9cc2c8") return "steel";
   if (kind === "Limestone panel") return "stone";
-  if (kind === "Ottoman" || kind === "Rug") return "cloth";
+  if (kind === "Ottoman" || kind === "Rug" || kind === "Office chair")
+    return "cloth";
   if (kind === "Pool" || color === "#9cc2c8")
     return color === "#d8d6c8" ? "stone" : "water";
   if (kind === "Hedge" || kind === "Planter" || kind === "Tree")
@@ -113,7 +119,8 @@ function objectFinish(kind: Kind, color: string): Surface {
         : "foliage";
   if (kind === "Car" || kind === "SUV")
     return color === "#25282c" ? "plain" : "paint";
-  if (["Fridge", "Oven", "Dishwasher", "Washer"].includes(kind)) return "paint";
+  if (kind === "Oven" || kind === "Dishwasher") return "steel";
+  if (["Fridge", "Washer", "Dresser"].includes(kind)) return "paint";
   if (kind === "Floor lamp" && color === "#ffe9bc") return "lit";
   if (
     color === "#fcfaf4" ||
@@ -167,13 +174,12 @@ function buildLevel(
   const blockers: Rect[] = [];
   const edits = plan.items ?? [];
   const graphite = "#373c3a";
-  const isStone = finish === floorColors[1];
   const surface = (rects: Rect[], lo: number, hi: number) =>
     shell(rects, lo, hi, [], unit, width, depth);
   builder.triangles(
     finish,
     surface(floor, -slabThickness, 0),
-    isStone ? "stone" : "wood",
+    floorSurface(finish),
   );
   builder.finish("Slab", house);
   builder.triangles(
@@ -182,7 +188,7 @@ function buildLevel(
     "wall",
   );
   builder.finish("Walls", house);
-  builder.triangles(wall, surface(trim, 0, 0.095));
+  builder.triangles(wall, surface(trim, 0, 0.095), "paint");
   builder.finish("Baseboards", house);
   for (const {
     item: o,
@@ -264,11 +270,7 @@ function buildLevel(
         .rotateY((-o.turn * Math.PI) / 2)
         .translate(x, 0, z);
       if (surface !== "plain")
-        projectUV(
-          g,
-          surface === "cloth" ? 0.48 : 1.6,
-          surface === "grain" && h > a * w,
-        );
+        surfaceUV(g, surface, surface === "grain" && h > a * w);
       batch.put(g, color, surface);
     }
   }
@@ -306,7 +308,7 @@ function buildLevel(
       })
         .rotateY(Math.PI / 2)
         .translate(x0, height, cz);
-      builder.put(projectUV(fill, 2.6), wall, "wall");
+      builder.put(surfaceUV(fill, "wall"), wall, "wall");
       const run = D / 2 + 0.46;
       for (const s of [-1, 1]) {
         const y = height + rise / 2 - (0.46 * Math.tan(angle)) / 2;
@@ -536,7 +538,7 @@ export function buildHouse(design: Design, palette: Finishes, exterior = true) {
         base.width,
         base.depth,
       ),
-      lower.finish === floorColors[1] ? "stone" : "wood",
+      floorSurface(lower.finish),
     );
     flight.finish("Lower_floor", context);
     context.position.y = -lower.height - slabThickness;

@@ -71,7 +71,6 @@ export function createScene(
   onMarker: (m: Marker | null) => void,
 ) {
   const scene = new T.Scene(),
-    palette = new Finishes(),
     sky = dome();
   const camera = new T.PerspectiveCamera(40, 1, 0.025, 1200);
   let renderer: T.WebGLRenderer | SVGRenderer;
@@ -97,6 +96,7 @@ export function createScene(
     renderer = new SVGRenderer();
   }
   const webgl = renderer instanceof T.WebGLRenderer;
+  const palette = new Finishes(() => atmosphere(false), webgl);
   let reflections: T.WebGLRenderTarget | undefined;
   if (renderer instanceof T.WebGLRenderer) {
     renderer.toneMapping = T.NeutralToneMapping;
@@ -466,7 +466,6 @@ export function createScene(
       );
     }
     const pane = palette.get("#9cc2c8", "glass");
-    pane.opacity = 0.28;
     const range = Math.hypot(span * 0.74, model.elevation / 2) + 1.5;
     Object.assign(sun.shadow.camera, {
       left: -range,
@@ -497,7 +496,13 @@ export function createScene(
     // Capture the actual sky and planting only when the surroundings change.
     // Keep the building out of its own window reflections.
     window.clearTimeout(probeTimer);
-    if (renderer instanceof T.WebGLRenderer && garden && seeSky && hasWalls) {
+    if (
+      renderer instanceof T.WebGLRenderer &&
+      garden &&
+      seeSky &&
+      hasWalls &&
+      !palette.loading
+    ) {
       const key = [
         nextKey,
         lighting.time,
@@ -549,8 +554,7 @@ export function createScene(
       pane.envMap = env;
       pane.needsUpdate = true;
     }
-    pane.envMapIntensity = 1.1;
-    pane.metalness = 0.28;
+    pane.envMapIntensity = 1.65;
     if (refreshShadows) shadow();
     else schedule();
   }
@@ -628,7 +632,8 @@ export function createScene(
   resize.observe(host);
 
   async function save(kind: FileKind) {
-    if (!model) throw Error("No model");
+    if (kind !== "OBJ") await palette.ready();
+    if (!model || disposed) throw Error("No model");
     let blob: Blob;
     if (kind === "PNG") {
       if (!(renderer instanceof T.WebGLRenderer))

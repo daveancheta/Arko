@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { type Batch } from "./build";
 import { type Rect } from "./plan";
 import type { Kind } from "./objects";
-import { projectUV, randomSequence, type Surface } from "./materials";
+import { randomSequence, surfaceUV, type Surface } from "./materials";
 import { contactArea, spans, wallUVs } from "./occlusion";
 
 // The palette is shared between floors. Only cloned materials own the bake.
@@ -169,7 +169,8 @@ export function detail(
 ) {
   const ink = "#2c3431",
     brass = "#b79051",
-    ivory = "#f5ecda";
+    ivory = "#f5ecda",
+    quartz = "#eae3d6";
   const add = (
     g: T.BufferGeometry,
     color: string,
@@ -178,7 +179,8 @@ export function detail(
     g.rotateY((-turn * Math.PI) / 2).translate(x, 0, z);
     if (surface === "plain" && (color === brass || color === ink))
       surface = "metal";
-    if (surface !== "plain") projectUV(g, surface === "cloth" ? 0.48 : 1.6);
+    if (surface !== "plain" && surface !== "lit")
+      surfaceUV(g, surface, surface === "grain");
     batch.put(g, color, surface);
   };
   function block(
@@ -190,11 +192,12 @@ export function detail(
     h: number,
     d: number,
     r = 0,
+    surface: Surface = "plain",
   ) {
     const geo = r
       ? new RoundedBoxGeometry(w, h, d, 2, r)
       : new T.BoxGeometry(w, h, d);
-    add(geo.translate(u, y + h / 2, v), color);
+    add(geo.translate(u, y + h / 2, v), color, surface);
   }
   function cylinder(
     color: string,
@@ -239,6 +242,7 @@ export function detail(
         h - 0.078,
         0.027,
         0.006,
+        "grain",
       );
       block(ink, u, h - 0.12, b * 0.505 + 0.022, 0.11, 0.018, 0.022);
     }
@@ -255,10 +259,11 @@ export function detail(
           0.82,
           0.022,
           0.004,
+          "grain",
         );
       for (const s of [-1, 1])
         block(
-          ivory,
+          quartz,
           s * (a / 2 - 0.012),
           0,
           -0.021,
@@ -266,10 +271,11 @@ export function detail(
           0.916,
           b + 0.085,
           0.005,
+          "quartz",
         );
-      block(ivory, 0, 0.875, -b / 2 - 0.032, a, 0.045, 0.065, 0.004);
+      block(quartz, 0, 0.875, -b / 2 - 0.032, a, 0.045, 0.065, 0.004, "quartz");
       for (const s of [-1, 1]) pendant(s * a * 0.26, 0);
-      cylinder("#bb8560", 0, 0.92, b * 0.11, 0.19, 0.086, 0.1);
+      cylinder("#bb8560", 0, 0.92, b * 0.11, 0.19, 0.086, 0.1, "ceramic");
       for (let i = 0; i < 6; i++)
         add(
           new T.SphereGeometry(0.056, 8, 6).translate(
@@ -281,9 +287,9 @@ export function detail(
         );
     }
   } else if (kind === "Stove") {
-    block(ink, 0, 0.925, 0, a * 0.96, 0.012, b * 0.95, 0.005);
+    block(ink, 0, 0.925, 0, a * 0.96, 0.012, b * 0.95, 0.005, "ceramic");
     block(ink, 0, 0.15, b / 2, a * 0.89, 0.53, 0.032, 0.012);
-    block("#66706e", 0, 0.23, b / 2 + 0.018, a * 0.68, 0.3, 0.01);
+    block("#66706e", 0, 0.23, b / 2 + 0.018, a * 0.68, 0.3, 0.01, 0, "glass");
     block(brass, 0, 0.61, b / 2 + 0.04, a * 0.76, 0.023, 0.04);
     for (const u of [-0.32, -0.11, 0.11, 0.32])
       add(
@@ -293,8 +299,18 @@ export function detail(
         ink,
       );
     if (height > 1.94) {
-      block(ink, 0, 1.78, -0.08 * b, a, 0.09, b * 0.84, 0.012);
-      block(ink, 0, 1.87, -0.33 * b, a * 0.52, height - 1.87, b * 0.34);
+      block(ink, 0, 1.78, -0.08 * b, a, 0.09, b * 0.84, 0.012, "steel");
+      block(
+        ink,
+        0,
+        1.87,
+        -0.33 * b,
+        a * 0.52,
+        height - 1.87,
+        b * 0.34,
+        0,
+        "steel",
+      );
       cylinder("#ffedbd", 0, 1.774, 0.08, 0.052, 0.006, 0.052, "lit");
     }
   } else if (kind === "Fridge") {
@@ -336,11 +352,13 @@ export function detail(
     );
   } else if (kind === "Dining table") {
     pendant(0, 0);
-    cylinder("#ae8463", 0, 0.8, 0, 0.066, 0.206, 0.094);
+    cylinder("#ae8463", 0, 0.8, 0, 0.066, 0.206, 0.094, "ceramic");
     for (const s of [-1, 1]) {
       for (const t of [-1, 1]) {
-        cylinder(ivory, s * a * 0.29, 0.8, t * b * 0.3, 0.125, 0.014);
-        cylinder("#e0d6c9", s * a * 0.29, 0.814, t * b * 0.3, 0.096, 0.014);
+        const u = s * a * 0.29,
+          v = t * b * 0.3;
+        cylinder(ivory, u, 0.8, v, 0.125, 0.014, 0.125, "ceramic");
+        cylinder("#e0d6c9", u, 0.814, v, 0.096, 0.014, 0.096, "ceramic");
       }
     }
   } else if (kind === "Sofa") {
@@ -354,7 +372,7 @@ export function detail(
   } else if (kind === "Coffee table") {
     block("#c7b293", -a * 0.2, 0.42, 0.02, a * 0.29, 0.045, 0.22);
     block(ivory, -a * 0.17, 0.465, 0.01, a * 0.27, 0.035, 0.21);
-    cylinder("#875d40", a * 0.23, 0.42, 0, 0.084, 0.123, 0.122);
+    cylinder("#875d40", a * 0.23, 0.42, 0, 0.084, 0.123, 0.122, "ceramic");
   } else if (kind === "Nightstand") {
     cylinder(ink, 0, 0.52, 0, 0.097, 0.035);
     cylinder(brass, 0, 0.55, 0, 0.022, 0.24);
@@ -370,6 +388,7 @@ export function detail(
           .rotateX(Math.PI / 2)
           .translate(0, 1.56, -b / 2 + offset),
         color,
+        "metal",
       );
     }
     for (const side of [-1, 1]) {
@@ -394,9 +413,10 @@ export function detail(
       add(geo, i % 2 ? "#54703e" : "#849954");
     }
   } else if (kind === "Rug") {
+    const trim = "#89745d";
     for (const s of [-1, 1]) {
-      block("#89745d", 0, 0.015, b * s * 0.45, 0.92 * a, 0.0015, 0.012);
-      block("#89745d", s * 0.46 * a, 0.015, 0, 0.012, 0.0015, 0.9 * b);
+      block(trim, 0, 0.015, b * s * 0.45, 0.92 * a, 0.0015, 0.012, 0, "cloth");
+      block(trim, s * 0.46 * a, 0.015, 0, 0.012, 0.0015, 0.9 * b, 0, "cloth");
     }
   }
 }

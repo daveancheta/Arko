@@ -1,3 +1,4 @@
+import { projectUV } from "./mapping.ts";
 import * as T from "three";
 
 export const randomSequence = (seed: number) => () => {
@@ -20,58 +21,6 @@ function pattern(
   return map;
 }
 
-function floorboards(ctx: CanvasRenderingContext2D, rand: () => number) {
-  // Offset joints, narrow bevels, long grain and occasional pin knots.
-  for (let row = 0; row < 16; row++) {
-    const y = row * 64;
-    const offset = Math.floor(rand() * 512);
-    for (let j = -1; j < 2; j++) {
-      const x = offset + j * 512;
-      const tone = 212 + Math.floor(37 * rand());
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y, 512, 64);
-      ctx.clip();
-      ctx.fillStyle =
-        "rgb(" + tone + "," + (tone - 4) + "," + (tone - 10) + ")";
-      ctx.fillRect(x, y, 512, 64);
-      for (let k = 0; k < 90; k++) {
-        const z = y + rand() * 68 - 2;
-        ctx.strokeStyle = rand() < 0.65 ? "#45260912" : "#ffffff42";
-        ctx.lineWidth = 0.25 + rand() * 1.6;
-        ctx.beginPath();
-        ctx.moveTo(x, z);
-        ctx.bezierCurveTo(
-          x + 170,
-          z + rand() * 7 - 3,
-          x + 370,
-          z + rand() * 7 - 3,
-          x + 512,
-          z + rand() * 4 - 2,
-        );
-        ctx.stroke();
-      }
-      if (rand() < 0.48) {
-        ctx.beginPath();
-        ctx.ellipse(
-          x + rand() * 512,
-          y + rand() * 64,
-          5 + 5 * rand(),
-          2,
-          0,
-          0,
-          Math.PI * 2,
-        );
-        ctx.fillStyle = "#6a441c45";
-        ctx.fill();
-      }
-      ctx.strokeStyle = "#3f290c99";
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(x, y, 512, 64);
-      ctx.restore();
-    }
-  }
-}
 function noise(ctx: CanvasRenderingContext2D, rand: () => number) {
   const n = ctx.canvas.width;
   const data = ctx.createImageData(n, n);
@@ -93,20 +42,6 @@ function grass(ctx: CanvasRenderingContext2D, rand: () => number) {
     ctx.stroke();
   }
 }
-function concrete(ctx: CanvasRenderingContext2D, rand: () => number) {
-  noise(ctx, rand);
-  ctx.strokeStyle = "#43413b60";
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 4; i++)
-    for (let j = 0; j < 4; j++) ctx.strokeRect(128 * i, 128 * j, 128, 128);
-}
-
-function plaster(ctx: CanvasRenderingContext2D, rand: () => number) {
-  noise(ctx, rand);
-  ctx.fillStyle = "#ffffffa0";
-  ctx.fillRect(0, 0, 512, 512);
-}
-
 function weave(ctx: CanvasRenderingContext2D, rand: () => number) {
   noise(ctx, rand);
   for (let y = 0; y < 512; y += 4) {
@@ -120,27 +55,17 @@ function weave(ctx: CanvasRenderingContext2D, rand: () => number) {
   }
 }
 
-function veneer(ctx: CanvasRenderingContext2D, rand: () => number) {
-  noise(ctx, rand);
-  for (let i = 0; i < 850; i++) {
-    const y = rand() * 512;
-    ctx.strokeStyle = rand() < 0.6 ? "#54281121" : "#ffffff85";
-    ctx.lineWidth = 0.25 + rand() * 1.2;
-    ctx.beginPath();
-    for (let x = 0; x <= 512; x += 4) {
-      const bend = Math.sin((x * Math.PI) / 256);
-      ctx.lineTo(x, y + bend * (3 + 2 * Math.sin(y / 14)) + rand() * 0.6);
-    }
-    ctx.stroke();
-  }
-}
-
 export type Surface =
+  | "concrete"
+  | "quartz"
+  | "tile"
+  | "steel"
   | "metal"
   | "ceramic"
   | "water"
   | "paint"
   | "foliage"
+  | "walnut"
   | "wood"
   | "stone"
   | "grain"
@@ -151,70 +76,167 @@ export type Surface =
   | "plain"
   | "outdoorLit"
   | "lit";
+
+// Side length of a full texture repeat, in metres. Roughness factors
+// multiply the linear roughness map when the finish has one.
+type Finish = {
+  metres: number;
+  roughness: number;
+  scan?: string;
+  normal?: number;
+  metalness?: number;
+};
+const finishes: Record<Surface, Finish> = {
+  wood: { metres: 2.4, scan: "oak", normal: 0.85, roughness: 0.95 },
+  walnut: { metres: 4, scan: "walnut", normal: 1, roughness: 0.96 },
+  grain: { metres: 0.5, scan: "veneer", normal: 0.67, roughness: 0.88 },
+  tile: { metres: 3, scan: "tile", normal: 1, roughness: 0.86 },
+  concrete: { metres: 2.5, scan: "concrete", normal: 0.62, roughness: 1 },
+  stone: { metres: 2.5, scan: "concrete", normal: 0.44, roughness: 0.89 },
+  wall: { metres: 1, scan: "plaster", normal: 0.26, roughness: 1 },
+  paint: { metres: 1, scan: "plaster", normal: 0.055, roughness: 0.35 },
+  quartz: { metres: 2.4, scan: "marble", roughness: 1 },
+  steel: {
+    metres: 0.32,
+    scan: "steel",
+    normal: 0.52,
+    roughness: 0.49,
+    metalness: 0.88,
+  },
+  metal: {
+    metres: 0.32,
+    scan: "steel",
+    normal: 0.24,
+    roughness: 0.41,
+    metalness: 0.78,
+  },
+  glass: { metres: 1, scan: "plaster", roughness: 0.065 },
+  ceramic: { metres: 1, roughness: 0.2 },
+  water: { metres: 1, roughness: 0.12 },
+  cloth: { metres: 0.48, roughness: 0.94 },
+  grass: { metres: 3.8, roughness: 0.82 },
+  foliage: { metres: 3.8, roughness: 0.82 },
+  plain: { metres: 1, roughness: 0.82 },
+  outdoorLit: { metres: 1, roughness: 0.82 },
+  lit: { metres: 1, roughness: 0.82 },
+};
+
+export function surfaceUV(
+  geometry: T.BufferGeometry,
+  surface: Surface,
+  vertical = false,
+) {
+  // The veneer and dark plank scans run up the image. The oak runs across.
+  const upright = surface === "grain" || surface === "walnut";
+  return projectUV(geometry, finishes[surface].metres, upright !== vertical);
+}
+
+type Channel = "color" | "normal" | "roughness";
 export class Finishes {
   private maps = new Map<string, T.Texture>();
   private materials = new Map<string, T.MeshStandardMaterial>();
-  private texture(key: Surface) {
+  private pending = new Set<Promise<void>>();
+  private disposed = false;
+
+  private readonly onReady?: () => void;
+  private readonly textured: boolean;
+
+  constructor(onReady?: () => void, textured = true) {
+    this.onReady = onReady;
+    this.textured = textured;
+  }
+
+  // Hold a valid neutral pixel while the local files decode. Mutate the
+  // shared texture in place so the per-storey AO materials update too.
+  private texture(scan: string, channel: Channel) {
+    const key = scan + "-" + channel;
     const saved = this.maps.get(key);
     if (saved) return saved;
-    const map =
-      key === "wood"
-        ? pattern(1024, floorboards)
-        : pattern(
-            512,
-            (
-              {
-                grass,
-                foliage: grass,
-                stone: concrete,
-                grain: veneer,
-                cloth: weave,
-                wall: plaster,
-              } as Partial<Record<Surface, typeof noise>>
-            )[key] ?? noise,
-          );
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = channel === "normal" ? "#8080ff" : "#ffffff";
+    ctx.fillRect(0, 0, 1, 1);
+    const map: T.Texture = new T.Texture(canvas);
+    map.name = key;
+    // Keep colour images compact in GLB. Preserve linear maps losslessly
+    // on export to avoid introducing additional normal-map artifacts.
+    if (channel === "color") map.userData.mimeType = "image/jpeg";
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.anisotropy = 4;
+    map.colorSpace = channel === "color" ? T.SRGBColorSpace : T.NoColorSpace;
+    map.needsUpdate = true;
     this.maps.set(key, map);
+    const image = new Image();
+    image.src = "/materials/" + key + ".jpg";
+    const task = image
+      .decode()
+      .then(() => {
+        if (!this.disposed) {
+          // WebGL allocates immutable storage on first use. Retire the pixel
+          // before uploading a larger image, keeping material references valid.
+          map.dispose();
+          map.source = new T.TextureSource(image);
+          map.needsUpdate = true;
+        }
+      })
+      .catch(() => {
+        console.warn("Using a neutral texture for", key);
+      })
+      .finally(() => {
+        this.pending.delete(task);
+        if (!this.disposed && !this.pending.size) this.onReady?.();
+      });
+    this.pending.add(task);
     return map;
+  }
+  get loading() {
+    return this.pending.size > 0;
+  }
+  async ready() {
+    while (this.pending.size) await Promise.all(this.pending);
   }
   get(color: string, surface: Surface = "plain") {
     const key = surface + color;
     const saved = this.materials.get(key);
     if (saved) return saved;
-    const mapped = [
-      "wood",
-      "grain",
-      "stone",
-      "cloth",
-      "wall",
-      "grass",
-      "foliage",
-    ].includes(surface);
-    const map = mapped ? this.texture(surface) : null;
-    const roughness: Partial<Record<Surface, number>> = {
-      glass: 0.08,
-      wood: 0.47,
-      grain: 0.51,
-      stone: 0.68,
-      metal: 0.28,
-      ceramic: 0.22,
-      water: 0.12,
-      paint: 0.24,
-      cloth: 0.94,
-    };
-    const m = new T.MeshStandardMaterial({
-      color,
-      roughness: roughness[surface] ?? 0.82,
-      metalness: surface === "metal" ? 0.78 : surface === "paint" ? 0.28 : 0,
+    const spec = finishes[surface];
+    const scan = this.textured ? spec.scan : undefined;
+    const glass = surface === "glass";
+    let map: T.Texture | null = null;
+    if (scan && !glass && surface !== "paint" && scan !== "steel")
+      map = this.texture(scan, "color");
+    else if (
+      this.textured &&
+      (surface === "cloth" || surface === "grass" || surface === "foliage")
+    ) {
+      const label = surface === "cloth" ? "cloth" : "grass";
+      map =
+        this.maps.get(label) ?? pattern(512, label === "cloth" ? weave : grass);
+      this.maps.set(label, map);
+    }
+    const normalMap = scan && spec.normal ? this.texture(scan, "normal") : null;
+    const roughnessMap = scan ? this.texture(scan, "roughness") : null;
+    const parameters: T.MeshStandardMaterialParameters = {
+      color: glass ? "#c2dade" : color,
+      roughness: spec.roughness,
+      metalness: spec.metalness ?? 0,
       map,
-      bumpMap: map,
-      bumpScale:
-        surface === "wall" ? 0.001 : surface === "cloth" ? 0.002 : 0.004,
-      transparent: surface === "glass",
-      opacity: surface === "glass" ? 0.38 : 1,
-      depthWrite: surface !== "glass",
+      normalMap,
+      normalScale: new T.Vector2().setScalar(spec.normal ?? 1),
+      roughnessMap,
+      // G = roughness. Brushed metal stores white in B. All other finishes
+      // have zero metalness. Sharing the sampler also keeps GLB maps shared.
+      metalnessMap: roughnessMap,
+      transparent: glass,
+      opacity: glass ? 0.22 : 1,
+      depthWrite: !glass,
       emissive: surface === "lit" || surface === "outdoorLit" ? color : 0,
       emissiveIntensity: 1.2,
-    });
+    };
+    const m = glass
+      ? new T.MeshPhysicalMaterial({ ...parameters, ior: 1.52 })
+      : new T.MeshStandardMaterial(parameters);
     m.name = surface;
     this.materials.set(key, m);
     return m;
@@ -226,25 +248,8 @@ export class Finishes {
     }
   }
   dispose() {
+    this.disposed = true;
     for (const m of this.materials.values()) m.dispose();
     for (const t of this.maps.values()) t.dispose();
   }
-}
-
-// Map all pieces of a slab in world space to keep grain aligned through doorways.
-export function projectUV(
-  geometry: T.BufferGeometry,
-  scale: number,
-  vertical = false,
-) {
-  const p = geometry.getAttribute("position"),
-    n = geometry.getAttribute("normal"),
-    uv = geometry.getAttribute("uv");
-  for (let i = 0; i < p.count; i++) {
-    const side = Math.abs(n.getX(i)) > 0.5;
-    const a = side ? p.getZ(i) : p.getX(i),
-      b = Math.abs(n.getY(i)) > 0.5 ? p.getZ(i) : p.getY(i);
-    uv.setXY(i, (vertical ? b : a) / scale, (vertical ? a : b) / scale);
-  }
-  return geometry;
 }

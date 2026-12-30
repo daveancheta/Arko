@@ -372,7 +372,14 @@
   border-radius: 50%;
   padding: 0;
 }
-.studio .swatch.wood {
+.studio .swatch.tile {
+  background-image: linear-gradient(#76583144 1px, transparent 1px),
+    linear-gradient(90deg, #76583144 1px, transparent 1px);
+  background-size: 10px 9px;
+  background-position: 3px 1px;
+}
+.studio .swatch.wood,
+.studio .swatch.walnut {
   background-image: repeating-linear-gradient(
     100deg,
     #653c211c 0px 1px,
