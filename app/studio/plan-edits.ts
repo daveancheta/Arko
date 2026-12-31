@@ -1,6 +1,6 @@
-﻿import type { Plan, Rect } from "./plan";
-import { extents } from "./architecture.ts";
-import { editWalls, wallRects } from "./measured.ts";
+import type { Plan, Rect } from "./plan";
+import { alternatives, bounds, buildLayout } from "./layouts.ts";
+
 import {
   dimensions,
   inPool,
@@ -18,7 +18,6 @@ import {
   overlap,
   pad,
   purposes,
-  type Purpose,
   type Room,
 } from "./rooms.ts";
 import { furnishRoom } from "./furnish.ts";
@@ -32,9 +31,13 @@ export type FloorInput = {
   below?: Plan;
   multiple: boolean;
 };
-export function describeFloor({ plan, width, height, below }: FloorInput) {
+export function describeFloor(input: FloorInput) {
+  const { plan, width, height, below } = input;
   const { rooms } = detectRooms(plan, width, height, below);
   return JSON.stringify({
+    footprint: bounds(input)
+      .slice(2)
+      .map((n) => Math.floor(n * 100) / 100),
     metres: [width, +((plan.h * width) / plan.w).toFixed(2)],
     rooms: rooms.map((r, i) => ({
       id: i + 1,
@@ -63,100 +66,6 @@ function integer(value: unknown, max: number, min = 1) {
 
 function toGrid(o: Item, unit: number) {
   return { ...o, x: o.x / unit, y: o.y / unit };
-}
-
-// Private rooms open directly onto a shared living and kitchen space.
-// Keep the original lot, yard objects and entry alignment on a redesign.
-function layout(input: FloorInput, beds: number, baths: number): Plan {
-  const { plan, width, height, multiple } = input;
-  if (multiple || plan.items?.some(isConnection))
-    throw new Error(
-      "Whole-house layouts need a single floor. You can still edit individual rooms.",
-    );
-  const unit = width / plan.w;
-  const [x, y, w, h] = extents(wallRects(plan), [0, 0, plan.w, plan.h]).map(
-    (n) => n * unit,
-  );
-  const bathWidth = Math.min(2.4, (w - 2.72 * beds) / baths);
-  const bedWidth = (w - baths * bathWidth) / beds;
-  if (
-    bedWidth < 2.72 ||
-    bathWidth < 1.65 ||
-    w < 6 ||
-    h < 6.5 ||
-    w > 36 ||
-    h > 24
-  )
-    throw new Error(
-      "That layout needs a different footprint. Try fewer rooms or resize the plan.",
-    );
-  const t = 0.16,
-    split = Math.min(5, h * 0.46);
-  const walls: Rect[] = [
-    [0, 0, w, t],
-    [0, h - t, w, t],
-    [0, t, t, h - 2 * t],
-    [w - t, t, t, h - 2 * t],
-    [t, split, w - 2 * t, t],
-  ];
-  const items = plan.items?.filter((o) => o.outdoor) ?? [];
-  function place(kind: Kind, u: number, v: number) {
-    items.push(item(kind, (u + x) / unit, (v + y) / unit));
-  }
-  for (let i = 0; i < beds + baths; i++) {
-    const bed = i < beds,
-      span = bed ? bedWidth : bathWidth;
-    const start = bed ? i * bedWidth : beds * bedWidth + (i - beds) * bathWidth;
-    if (i) walls.push([start - t / 2, t, t, split - t]);
-    place("Door", start + span * 0.5, split + t / 2);
-    place(bed ? "Window" : "High window", start + span * 0.5, t / 2);
-  }
-  const entry = plan.items?.find(
-    (o) =>
-      o.kind === "Door" &&
-      o.turn % 2 === 0 &&
-      Math.abs(o.y * unit - y - h) < 0.3,
-  );
-  const front = entry
-    ? Math.max(1, Math.min(w - 1, entry.x * unit - x))
-    : w * 0.65;
-  place("Door", front, h - t / 2);
-  place("Window", front > w / 2 ? w * 0.22 : w * 0.78, h - t / 2);
-  const next = editWalls(
-    {
-      w: plan.w,
-      h: plan.h,
-      pixels: new Uint8Array(plan.w * plan.h),
-      items,
-      yard: plan.yard,
-    },
-    walls.map(([u, v, a, b]) => [
-      (x + u) / unit,
-      (y + v) / unit,
-      a / unit,
-      b / unit,
-    ]),
-  );
-  const { rooms } = detectRooms(next, width, height);
-  if (rooms.length !== beds + baths + 1)
-    throw new Error(
-      "The rooms couldn’t be enclosed. Try a different room count.",
-    );
-  for (const room of rooms) {
-    const [u, v] = room.box;
-    const uses: Purpose[] =
-      v > y + split
-        ? ["Kitchen & dining", "Living"]
-        : u < x + beds * bedWidth
-          ? ["Bedroom"]
-          : ["Bathroom"];
-    for (const use of uses) {
-      const added = furnishRoom(room, use);
-      items.push(...added.map((o) => toGrid(o, unit)));
-      room.existing.push(...added);
-    }
-  }
-  return next;
 }
 
 const yardKinds = new Set<Kind>([
@@ -247,6 +156,7 @@ export function propose(input: FloorInput, edits: unknown, prompt = "") {
     throw new Error(
       "Try a room number, a furniture change, or a new layout with bedroom and bathroom counts.",
     );
+  const options: Plan[] = [];
   let plan = input.plan;
   const { width, height, below } = input,
     changes: string[] = [];
@@ -265,7 +175,37 @@ export function propose(input: FloorInput, edits: unknown, prompt = "") {
         );
       const beds = integer(edit.bedrooms, 4),
         baths = integer(edit.bathrooms ?? 1, 2);
-      plan = layout(input, beds, baths);
+      const office =
+        edit.office === true ||
+        (/\boffice\b/i.test(prompt) &&
+          !/\b(no|without) (?:an? )?(?:home )?office\b/i.test(prompt));
+      if (input.multiple || input.plan.items?.some(isConnection))
+        throw Error("Whole-house layouts need a single floor.");
+      if (edit.rooms !== undefined) {
+        options.push(buildLayout(input, edit.rooms, beds, baths, office));
+        const [, , w, h] = bounds(input);
+        for (const axis of ["x", "y"]) {
+          const reflected = edit.rooms.map(
+            (room: { x: number; y: number; width: number; depth: number }) => ({
+              ...room,
+              [axis]:
+                axis === "x"
+                  ? Math.max(0, w - room.x - room.width)
+                  : Math.max(0, h - room.y - room.depth),
+            }),
+          );
+          try {
+            options.push(buildLayout(input, reflected, beds, baths, office));
+          } catch {
+            /* A reflected entrance may not fit. */
+          }
+        }
+      } else options.push(...alternatives(input, beds, baths, office));
+      if (!options.length)
+        throw Error(
+          "These rooms do not fit. Resize the building or request fewer rooms.",
+        );
+      plan = options[0];
       changes.push(
         `Replace this floor’s walls, openings and indoor furniture with a new layout (${beds} bedroom${beds === 1 ? "" : "s"}, ${baths} bathroom${baths === 1 ? "" : "s"}). Keep the yard.`,
       );
@@ -453,5 +393,5 @@ export function propose(input: FloorInput, edits: unknown, prompt = "") {
     throw new Error(
       "No furniture fits this change. Try another room or a different request.",
     );
-  return { plan, changes };
+  return { plan, changes, options };
 }

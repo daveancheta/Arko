@@ -8,9 +8,25 @@ Choose **AI edit** in the header. Use room numbers from the preview or a unique 
 
 Choose **Standard** (Qwen3 1.7B, about 1 GB) or **Advanced** (Qwen3 4B, about 2.3 GB). Click **Download** to save the model in this browser. **Models** lets you switch versions, resume a partial download or remove the files. Clearing site data or browser storage eviction can require another download.
 
-Serve the studio over HTTPS or localhost. AI Edit requires WebGPU, available browser storage and enough graphics memory alongside the 3D viewer. The browser loads WebLLM in a worker and downloads model assets from Hugging Face and the MLC WebLLM binary repository. Allow those downloads and redirects if you restrict outbound traffic. There is no server inference endpoint, API key or Ollama setup. The prompt and floor summary are processed on the device. After loading a model, you can work offline in the open studio tab. Opening the site again may require a connection.
+Serve the studio over HTTPS or localhost. On-device AI requires WebGPU, available browser storage and enough graphics memory alongside the 3D viewer. The browser loads WebLLM in a worker and downloads model assets from Hugging Face and the MLC WebLLM binary repository. Allow those downloads and redirects if you restrict outbound traffic. In this mode the prompt and floor summary are processed on the device. After loading a model, you can work offline in the open studio tab. Opening the site again may require a connection.
 
-Room conversions replace furniture. You can also add, move, rotate or remove objects. Whole-house generation replaces the single floor with a rectangular layout inside its existing bounds, preserving the yard. It supports one to four bedrooms and one or two bathrooms where space permits. Review the draft for circulation, clearances and any omitted details.
+Room conversions replace furniture. You can also add, move, rotate or remove objects. Whole-house generation replaces the single floor with rooms inside its existing building bounds, preserving the yard. It supports one to four bedrooms and one or two bathrooms where space permits. Review the draft for circulation, clearances and any omitted details.
+
+## Compare floor plans
+
+Choose **AI edit → Design a floor plan** on a single storey. Choose bedroom and bathroom counts and optionally include a home office. **Generate plans** works locally without a model or API key. It tries different partition directions, room orderings and single or double wings, and displays up to three valid candidates. Choose a plan, compare with **Current**, then apply or revise.
+
+The layout engine also accepts model-supplied rooms with a purpose and numeric x, y, width and depth in metres, relative to the upper left of the building bounds. It checks overlaps and enclosure, builds connections through shared spaces, fits exterior windows, and furnishes rooms. Coordinate-based alternatives reflect the original proposal along either axis. Review the drawings for suitability, including furniture fit, site access and any omitted preferences.
+
+### Optional hosted layouts
+
+Set these server variables in .env.local or the deployment environment, then restart the server.
+
+- ARKO_LAYOUT_URL is the full HTTPS URL of a compatible Chat Completions endpoint accepting JSON object output and bearer authentication.
+- ARKO_LAYOUT_MODEL is its model identifier.
+- ARKO_LAYOUT_KEY is the provider secret. Keep it server-side.
+
+When configured, **Use hosted AI** sends the request, room choices and building dimensions to that provider. An invalid room arrangement triggers one additional request with validation feedback. Both requests may be billed. The other options are local reflections. The endpoint has a per-process throttle of 12 requests per minute. Before public deployment, protect /api/layout with access controls and deployment-wide quotas.
 
 ## Drawing and storeys
 

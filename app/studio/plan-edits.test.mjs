@@ -155,3 +155,80 @@ test("bad or unsupported edits do not partially commit a proposal", () => {
   );
   assert.deepEqual(input.plan, original);
 });
+
+const custom = [
+  ["Bedroom", 0, 0, 5, 4],
+  ["Bathroom", 5, 0, 2, 4],
+  ["Kitchen", 7, 0, 5, 4],
+  ["Office", 0, 4, 3, 5],
+  ["Living", 3, 4, 9, 5],
+].map(([purpose, x, y, width, depth]) => ({ purpose, x, y, width, depth }));
+const draftRooms = (spaces) =>
+  propose(home(), [
+    {
+      action: "layout",
+      bedrooms: 1,
+      bathrooms: 1,
+      office: true,
+      rooms: spaces,
+    },
+  ]);
+
+test("coordinate layouts preserve adjacencies and provide editable alternatives", () => {
+  const { plan, options } = draftRooms(custom);
+  assert.equal(options.length, 3);
+  assert.equal(plan, options[0]);
+  const list = rooms(plan);
+  assert.deepEqual(
+    list.map((r) => r.purpose),
+    custom.map((r) => r.purpose),
+  );
+  assert.ok(list[3].existing.some((o) => o.kind === "Desk" && o.workstation));
+  assert.equal(new Set(options.map((p) => JSON.stringify(p.walls))).size, 3);
+  for (const option of options) {
+    const level = measureLevel(option, 24, 3.05);
+    assert.ok(level.closed);
+    assert.equal(level.warnings.size, 0);
+    assert.equal(level.cuts.filter((c) => c.item.kind === "Door").length, 5);
+  }
+});
+
+test("rejects overlapping, inaccessible, missing and out-of-bounds rooms", () => {
+  const altered = (i, values) =>
+    custom.map((r, j) => (i === j ? { ...r, ...values } : r));
+  assert.throws(() => draftRooms(altered(1, { x: 4 })), /overlap/);
+  assert.throws(() => draftRooms(altered(0, { width: 3 })), /reachable/);
+  assert.throws(() => draftRooms(altered(3, { purpose: "Dining" })), /Missing/);
+  assert.throws(() => draftRooms(altered(4, { depth: 6 })), /outside/);
+  assert.throws(() => draftRooms(altered(2, { depth: NaN })), /numeric/);
+});
+
+test("an L-shaped layout leaves the missing corner open", () => {
+  const { plan } = propose(home(), [
+    {
+      action: "layout",
+      bedrooms: 1,
+      bathrooms: 1,
+      rooms: [
+        { purpose: "Bedroom", x: 0, y: 0, width: 4, depth: 4 },
+        { purpose: "Bathroom", x: 4, y: 0, width: 2, depth: 4 },
+        { purpose: "Living", x: 0, y: 4, width: 12, depth: 5 },
+      ],
+    },
+  ]);
+  assert.equal(rooms(plan).length, 3);
+  assert.ok(measureLevel(plan, 24, 3.05).closed);
+});
+
+test("count-only prompts can use both sides of a central living space", () => {
+  const { options } = propose(home(), [
+    { action: "layout", bedrooms: 3, bathrooms: 2, office: true },
+  ]);
+  assert.ok(options.length >= 2);
+  for (const p of options) {
+    const list = rooms(p);
+    assert.equal(list.filter((r) => r.purpose === "Bedroom").length, 3);
+    assert.equal(list.filter((r) => r.purpose === "Bathroom").length, 2);
+    assert.ok(list.some((r) => r.purpose === "Office"));
+  }
+});

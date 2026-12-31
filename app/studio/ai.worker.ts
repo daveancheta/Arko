@@ -119,7 +119,7 @@ async function run(data: AIRequest) {
       },
     ],
     temperature: 0,
-    max_tokens: 530,
+    max_tokens: 900,
     extra_body: { enable_thinking: false },
     response_format: { type: "json_object", schema: JSON.stringify(schema) },
   });

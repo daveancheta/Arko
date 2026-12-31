@@ -8,6 +8,7 @@ import type { Plan } from "./plan";
 import { detectRooms } from "./rooms";
 import { frontPorch, yardAreas } from "./yard";
 import { measureLevel } from "./structure";
+import { bounds } from "./layouts";
 
 type Props = {
   input: FloorInput;
@@ -93,6 +94,78 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
   const [text, setText] = useState(initial);
   const [draft, setDraft] = useState<ReturnType<typeof propose>>();
   const [before, showBefore] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [beds, setBeds] = useState(
+    Number(initial.match(/([1-4])[- ]bedroom/i)?.[1] ?? 2),
+  );
+  const [baths, setBaths] = useState(
+    Number(initial.match(/([12])[- ]bathroom/i)?.[1] ?? 1),
+  );
+  const [office, setOffice] = useState(/\boffice\b/i.test(initial));
+  const [available, setAvailable] = useState(false);
+  const [hosted, setHosted] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [layoutError, setLayoutError] = useState("");
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const check = new AbortController();
+    fetch("/api/layout", { signal: check.signal })
+      .then((r) => r.json())
+      .then((data) => setAvailable(data.available === true))
+      .catch(() => {});
+    return () => {
+      check.abort();
+      controller.current?.abort();
+    };
+  }, []);
+  async function design() {
+    const request = new AbortController();
+    controller.current = request;
+    setWorking(true);
+    setLayoutError("");
+    const edit = { action: "layout", bedrooms: beds, bathrooms: baths, office };
+    try {
+      let feedback = "";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let rooms;
+        if (hosted) {
+          const response = await fetch("/api/layout", {
+            method: "POST",
+            signal: request.signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...edit,
+              prompt: text,
+              footprint: bounds(input)
+                .slice(2)
+                .map((v) => Math.floor(v * 100) / 100),
+              feedback,
+            }),
+          });
+          if (!response.ok)
+            throw Error(
+              "The layout service could not generate a plan. Try again or switch off hosted AI.",
+            );
+          rooms = (await response.json()).rooms;
+        }
+        try {
+          setDraft(propose(input, [{ ...edit, rooms }]));
+          showBefore(false);
+          return;
+        } catch (e) {
+          if (!hosted || attempt) throw e;
+          feedback = e instanceof Error ? e.message : "Invalid geometry";
+        }
+      }
+    } catch (e) {
+      if (!request.signal.aborted)
+        setLayoutError(
+          e instanceof Error ? e.message : "Could not generate a plan.",
+        );
+    } finally {
+      setWorking(false);
+    }
+  }
   useEffect(() => {
     const dialog = modal.current!;
     dialog.showModal();
@@ -135,7 +208,9 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
       <div className="dialogHead">
         <div>
           <h2 id="promptHeading">Edit with AI</h2>
-          <p>{floor} · On-device AI</p>
+          <p>
+            {floor} · {planning ? "Layout designer" : "On-device AI"}
+          </p>
         </div>
         <button onClick={close} aria-label="Close AI editor">
           <X />
@@ -154,15 +229,37 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
               <button aria-pressed={before} onClick={() => showBefore(true)}>
                 Current
               </button>
-              <button aria-pressed={!before} onClick={() => showBefore(false)}>
-                Proposed
-              </button>
+              {(draft.options.length ? draft.options : [draft.plan]).map(
+                (plan, i) => (
+                  <button
+                    key={i}
+                    aria-pressed={!before && draft.plan === plan}
+                    onClick={() => {
+                      setDraft({ ...draft, plan });
+                      showBefore(false);
+                    }}
+                  >
+                    {draft.options.length
+                      ? planning && hosted && i === 0
+                        ? "AI"
+                        : `Plan ${i + 1}`
+                      : "Proposed"}
+                  </button>
+                ),
+              )}
             </div>
           )}
         </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (planning) {
+              if (working) return;
+              if (draft && before) showBefore(false);
+              else if (draft) apply(draft.plan);
+              else void design();
+              return;
+            }
             if (setup) {
               if (!ai.device || pending || task === "blocked") return;
               setManage(false);
@@ -172,7 +269,132 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
             else void generate();
           }}
         >
-          {task === "blocked" ? (
+          {!input.multiple && (
+            <button
+              className="layoutMode"
+              type="button"
+              disabled={working || pending}
+              onClick={() => {
+                change(text);
+                setPlanning(!planning);
+                setLayoutError("");
+              }}
+            >
+              {planning
+                ? "Back to on-device AI"
+                : "Design a floor plan · No download"}
+            </button>
+          )}
+          {planning ? (
+            <>
+              <h3>Compare floor plans</h3>
+              {draft ? (
+                <>
+                  <p>{draft.changes[0]}</p>
+                  <p>
+                    Compare the options on the drawing. Applying replaces this
+                    floor and can be undone.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Generate up to three options inside the current building
+                    bounds.
+                  </p>
+                  <div className="layoutCounts">
+                    <label>
+                      Bedrooms{" "}
+                      <select
+                        disabled={working}
+                        value={beds}
+                        onChange={(e) => setBeds(+e.target.value)}
+                      >
+                        {[1, 2, 3, 4].map((n) => (
+                          <option key={n}>{n}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Bathrooms{" "}
+                      <select
+                        disabled={working}
+                        value={baths}
+                        onChange={(e) => setBaths(+e.target.value)}
+                      >
+                        {[1, 2].map((n) => (
+                          <option key={n}>{n}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={office}
+                      disabled={working}
+                      onChange={(e) => setOffice(e.target.checked)}
+                    />{" "}
+                    Include a home office
+                  </label>
+                  {available && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={hosted}
+                        disabled={working}
+                        onChange={(e) => setHosted(e.target.checked)}
+                      />{" "}
+                      Use hosted AI for a custom option
+                    </label>
+                  )}
+                  {hosted && (
+                    <>
+                      <p>
+                        Your request, room choices and building dimensions are
+                        sent to the AI service. Invalid geometry is retried
+                        once. Plans 2 and 3 mirror the AI proposal.
+                      </p>
+                      <textarea
+                        aria-label="Layout preferences"
+                        maxLength={1000}
+                        rows={3}
+                        value={text}
+                        disabled={working}
+                        onChange={(e) => setText(e.target.value)}
+                        placeholder="Put the office beside the entrance"
+                      />
+                    </>
+                  )}
+                  {layoutError && <p role="alert">{layoutError}</p>}
+                </>
+              )}
+              <div className="promptActions">
+                {working && (
+                  <button
+                    type="button"
+                    onClick={() => controller.current?.abort()}
+                  >
+                    Stop
+                  </button>
+                )}
+                {draft && (
+                  <button type="button" onClick={() => change(text)}>
+                    Revise
+                  </button>
+                )}
+                <button type="submit" className="primary" disabled={working}>
+                  {working
+                    ? "Designing…"
+                    : draft
+                      ? before
+                        ? "Show proposal"
+                        : "Apply changes"
+                      : "Generate plans"}
+                </button>
+              </div>
+            </>
+          ) : task === "blocked" ? (
             <div role="alert">
               <h3>AI is unavailable</h3>
               <p>{error}</p>
