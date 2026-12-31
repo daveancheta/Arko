@@ -10,6 +10,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^6.0.0",
     "@mlc-ai/web-llm": "^0.2.89",
     "@tesseract.js-data/eng": "^1.0.0",
     "@types/three": "^0.188.0",
