@@ -103,7 +103,6 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
   );
   const [office, setOffice] = useState(/\boffice\b/i.test(initial));
   const [available, setAvailable] = useState(false);
-  const [hosted, setHosted] = useState(false);
   const [working, setWorking] = useState(false);
   const [layoutError, setLayoutError] = useState("");
   const controller = useRef<AbortController | null>(null);
@@ -127,33 +126,30 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
     try {
       let feedback = "";
       for (let attempt = 0; attempt < 2; attempt++) {
-        let rooms;
-        if (hosted) {
-          const response = await fetch("/api/layout", {
-            method: "POST",
-            signal: request.signal,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...edit,
-              prompt: text,
-              footprint: bounds(input)
-                .slice(2)
-                .map((v) => Math.floor(v * 100) / 100),
-              feedback,
-            }),
-          });
-          if (!response.ok)
-            throw Error(
-              "The layout service could not generate a plan. Try again or switch off hosted AI.",
-            );
-          rooms = (await response.json()).rooms;
-        }
+        const response = await fetch("/api/layout", {
+          method: "POST",
+          signal: request.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...edit,
+            prompt: text,
+            footprint: bounds(input)
+              .slice(2)
+              .map((v) => Math.floor(v * 100) / 100),
+            feedback,
+          }),
+        });
+        if (!response.ok)
+          throw Error(
+            "The layout service could not generate a plan. Try again or return to on-device AI.",
+          );
+        const rooms = (await response.json()).rooms;
         try {
           setDraft(propose(input, [{ ...edit, rooms }]));
           showBefore(false);
           return;
         } catch (e) {
-          if (!hosted || attempt) throw e;
+          if (attempt) throw e;
           feedback = e instanceof Error ? e.message : "Invalid geometry";
         }
       }
@@ -240,7 +236,7 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
                     }}
                   >
                     {draft.options.length
-                      ? planning && hosted && i === 0
+                      ? planning && i === 0
                         ? "AI"
                         : `Plan ${i + 1}`
                       : "Proposed"}
@@ -269,7 +265,7 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
             else void generate();
           }}
         >
-          {!input.multiple && (
+          {available && !input.multiple && (
             <button
               className="layoutMode"
               type="button"
@@ -280,9 +276,7 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
                 setLayoutError("");
               }}
             >
-              {planning
-                ? "Back to on-device AI"
-                : "Design a floor plan · No download"}
+              {planning ? "Back to on-device AI" : "Use hosted AI"}
             </button>
           )}
           {planning ? (
@@ -337,35 +331,21 @@ export function PlanPrompt({ input, initial, floor, apply, close }: Props) {
                     />{" "}
                     Include a home office
                   </label>
-                  {available && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={hosted}
-                        disabled={working}
-                        onChange={(e) => setHosted(e.target.checked)}
-                      />{" "}
-                      Use hosted AI for a custom option
-                    </label>
-                  )}
-                  {hosted && (
-                    <>
-                      <p>
-                        Your request, room choices and building dimensions are
-                        sent to the AI service. Invalid geometry is retried
-                        once. Plans 2 and 3 mirror the AI proposal.
-                      </p>
-                      <textarea
-                        aria-label="Layout preferences"
-                        maxLength={1000}
-                        rows={3}
-                        value={text}
-                        disabled={working}
-                        onChange={(e) => setText(e.target.value)}
-                        placeholder="Put the office beside the entrance"
-                      />
-                    </>
-                  )}
+
+                  <p>
+                    Your request, room choices and building dimensions are sent
+                    to the AI service. Invalid geometry is retried once. Plans 2
+                    and 3 mirror the AI proposal.
+                  </p>
+                  <textarea
+                    aria-label="Layout preferences"
+                    maxLength={1000}
+                    rows={3}
+                    value={text}
+                    disabled={working}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder="Put the office beside the entrance"
+                  />
                   {layoutError && <p role="alert">{layoutError}</p>}
                 </>
               )}

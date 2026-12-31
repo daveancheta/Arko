@@ -14,7 +14,7 @@ Room conversions replace furniture. You can also add, move, rotate or remove obj
 
 ## Compare floor plans
 
-Choose **AI edit → Design a floor plan** on a single storey. Choose bedroom and bathroom counts and optionally include a home office. **Generate plans** works locally without a model or API key. It tries different partition directions, room orderings and single or double wings, and displays up to three valid candidates. Choose a plan, compare with **Current**, then apply or revise.
+When hosted AI is configured, choose **AI edit > Use hosted AI** on a single storey. Select room counts, describe the layout, then generate and compare plans before applying.
 
 The layout engine also accepts model-supplied rooms with a purpose and numeric x, y, width and depth in metres, relative to the upper left of the building bounds. It checks overlaps and enclosure, builds connections through shared spaces, fits exterior windows, and furnishes rooms. Coordinate-based alternatives reflect the original proposal along either axis. Review the drawings for suitability, including furniture fit, site access and any omitted preferences.
 
